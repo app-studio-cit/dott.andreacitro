@@ -28,6 +28,7 @@ const avviso=t=>{const n=el('div',t,'toast');document.body.append(n);setTimeout(
 const errore=(e,ctx)=>{console.error(ctx,e);avviso('Operazione non riuscita: '+(e?.message||'errore'))};
 const ICO={f24:'<circle cx="24" cy="27" r="15"/><path d="M24 19v8l6 4M7 12l7-6M41 12l-7-6M13 39l-3 4M35 39l3 4"/>',sal:'<path d="M9 27c0-8 7-13 16-13 4 0 7 1 9 3l6-3-1 8c2 2 3 3 3 4h3v8h-5c-1 2-3 3-5 4v5h-6v-4h-9v4h-6v-6c-3-2-5-6-5-10z"/><path d="M20 20h9M9 27c-4 0-5-3-4-5"/><circle cx="34" cy="25" r="1"/><circle cx="24" cy="8" r="4"/>'};
 const TITOLI={f24:'Scadenze',sal:'Salvadanaio',info:'Richieste',nota:'Comunicazioni'};
+const VAPID='BGSEnNMZY2KolGxdLa2LqbQZQiIeXzj8NrhIiOo4hULO2TRS5T5kbmwO3l1c-1MOca3yJm6AwaUuEJqnTX3CNZw';
 let me=null,cid=null,sez=null,clienti=[],recupero=false;
 const studio=()=>me?.ruolo==='studio';
 const campo=(p,t,tipo='text',v='')=>{const l=el('label',t);const i=el(tipo==='area'?'textarea':'input');if(tipo!=='area')i.type=tipo;if(tipo==='number'){i.min=0;i.step='any';i.inputMode='decimal'}i.value=v;l.append(i);p.append(l);return i};
@@ -53,6 +54,14 @@ async function avvia(){
  sez=null;render()}
 sb.auth.onAuthStateChange((ev,s)=>{if(ev==='PASSWORD_RECOVERY'){recupero=true;setTimeout(nuovaPw,0)}else if(ev==='SIGNED_OUT'){me=null;login()}else if((ev==='INITIAL_SESSION'||ev==='SIGNED_IN')&&!recupero){if(s&&!me)setTimeout(avvia,0);else if(!s)login()}});
 
+const urlB64=s=>{const r=atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from([...r].map(c=>c.charCodeAt(0)))};
+async function attivaPush(){
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){avviso('Notifiche non disponibili: su iPhone aggiungi prima l\u2019app alla schermata Home e aprila da l\u00ec.');return}
+ if(await Notification.requestPermission()!=='granted'){avviso('Permesso negato: abilitalo dalle impostazioni del telefono.');return}
+ const reg=await navigator.serviceWorker.ready;
+ const s=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64(VAPID)});
+ const j=s.toJSON();const {error}=await sb.from('push_subscriptions').upsert({cliente_id:me.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth},{onConflict:'endpoint'});
+ if(error)throw error;avviso('Notifiche attivate su questo dispositivo.')}
 // ---- struttura
 async function render(){$app.replaceChildren();
  const top=el('div');
@@ -66,7 +75,7 @@ async function render(){$app.replaceChildren();
   const {data:f}=await sb.from('f24').select('titolo,scadenza,importo').eq('cliente_id',cid).eq('pagato',false).order('scadenza').limit(1);
   h.append(el('div',f?.[0]?`Prossima scadenza: ${data(f[0].scadenza)} \u00b7 ${f[0].titolo} \u00b7 ${eur(f[0].importo)}`:'Nessuna scadenza aperta'));$app.append(h);
   const m=el('nav','','menu');Object.entries(TITOLI).forEach(([k,t])=>{const b=el('button','','m-'+k),s=el('span','','ic');if(ICO[k])s.innerHTML='<svg viewBox="0 0 48 48" width="52" height="52" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICO[k]+'</svg>';else s.textContent=k==='info'?'\ud83d\udcac':'\ud83d\udce3';b.append(s,el('b',t));b.onclick=()=>{sez=k;render();scrollTo(0,0)};m.append(b)});$app.append(m);
-  if(!studio())btn($app,'Esci',()=>sb.auth.signOut(),true);return}
+  if(!studio()){btn($app,'\ud83d\udd14 Attiva notifiche su questo dispositivo',attivaPush);btn($app,'Esci',()=>sb.auth.signOut(),true)}return}
  const back=el('button','\u2039 Torna alla home','sec');back.onclick=()=>{sez=null;render()};$app.append(back,el('h1',TITOLI[sez]));
  const box=el('div');$app.append(box);
  try{await({f24:sezF24,sal:sezSal,info:sezInfo,nota:sezNota}[sez])(box)}catch(e){errore(e,sez)}}
@@ -85,8 +94,9 @@ async function sezF24(box){
  if(studio()){const c=card(box);c.append(el('h2','Nuovo F24'));const t=campo(c,'Titolo'),s=campo(c,'Scadenza','date'),i=campo(c,'Importo \u20ac','number'),n=campo(c,'Descrizione per il cliente','area'),p=campo(c,'PDF','file');p.accept='application/pdf';
   btn(c,'Carica F24',async()=>{const file=p.files[0];if(!t.value.trim()||!s.value||!file){avviso('Servono titolo, scadenza e PDF.');return}
    const path=`${cid}/${Date.now()}-${file.name.replace(/[^\w.-]/g,'_')}`;const up=await sb.storage.from('f24').upload(path,file,{contentType:'application/pdf'});if(up.error)throw up.error;
-   const {error}=await sb.from('f24').insert({cliente_id:cid,titolo:t.value.trim(),scadenza:s.value,importo:i.value===''?null:+i.value,note:n.value.trim(),file_path:path});
-   if(error){await sb.storage.from('f24').remove([path]);throw error}avviso('F24 caricato.');render()})}}
+   const {data:nuovo,error}=await sb.from('f24').insert({cliente_id:cid,titolo:t.value.trim(),scadenza:s.value,importo:i.value===''?null:+i.value,note:n.value.trim(),file_path:path}).select('id').single();
+   if(error){await sb.storage.from('f24').remove([path]);throw error}
+   sb.functions.invoke('invia-promemoria',{body:{nuovo:nuovo.id}}).then(r=>{if(r.error)avviso('F24 salvato, ma la notifica non \u00e8 partita.')});avviso('F24 caricato.');render()})}}
 
 // ---- richieste
 async function sezInfo(box){
