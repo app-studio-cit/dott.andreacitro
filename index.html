@@ -29,6 +29,7 @@ const errore=(e,ctx)=>{console.error(ctx,e);avviso('Operazione non riuscita: '+(
 const ICO={f24:'<circle cx="24" cy="27" r="15"/><path d="M24 19v8l6 4M7 12l7-6M41 12l-7-6M13 39l-3 4M35 39l3 4"/>',sal:'<path d="M9 27c0-8 7-13 16-13 4 0 7 1 9 3l6-3-1 8c2 2 3 3 3 4h3v8h-5c-1 2-3 3-5 4v5h-6v-4h-9v4h-6v-6c-3-2-5-6-5-10z"/><path d="M20 20h9M9 27c-4 0-5-3-4-5"/><circle cx="34" cy="25" r="1"/><circle cx="24" cy="8" r="4"/>'};
 const TITOLI={f24:'Scadenze',sal:'Salvadanaio',info:'Richieste',nota:'Comunicazioni'};
 const VAPID='BGSEnNMZY2KolGxdLa2LqbQZQiIeXzj8NrhIiOo4hULO2TRS5T5kbmwO3l1c-1MOca3yJm6AwaUuEJqnTX3CNZw';
+let rid=0,avviando=false;
 let me=null,cid=null,sez=null,clienti=[],recupero=false;
 const studio=()=>me?.ruolo==='studio';
 const campo=(p,t,tipo='text',v='')=>{const l=el('label',t);const i=el(tipo==='area'?'textarea':'input');if(tipo!=='area')i.type=tipo;if(tipo==='number'){i.min=0;i.step='any';i.inputMode='decimal'}i.value=v;l.append(i);p.append(l);return i};
@@ -47,7 +48,8 @@ function login(){me=null;$app.replaceChildren();
  $app.append(d)}
 function nuovaPw(){$app.replaceChildren();const d=el('div','','c');d.append(el('h2','Scegli la nuova password'));const p=campo(d,'Nuova password (almeno 8 caratteri)','password');p.autocomplete='new-password';
  btn(d,'Salva',async()=>{if(p.value.length<8){avviso('Servono almeno 8 caratteri.');return}const {error}=await sb.auth.updateUser({password:p.value});if(error){errore(error);return}recupero=false;avvia()});$app.append(d)}
-async function avvia(){
+async function avvia(){if(avviando)return;avviando=true;try{await avvia2()}finally{avviando=false}}
+async function avvia2(){
  const {data:{user}}=await sb.auth.getUser();if(!user){login();return}
  const {data:pr,error}=await sb.from('profiles').select('*').eq('id',user.id).single();if(error||!pr){errore(error,'profilo');login();return}
  me=pr;if(studio()){const {data:cl}=await sb.from('profiles').select('id,nome,email').eq('ruolo','cliente').order('nome');clienti=cl||[];cid=clienti[0]?.id||null}else cid=me.id;
@@ -63,7 +65,8 @@ async function attivaPush(){
  const j=s.toJSON();const {error}=await sb.from('push_subscriptions').upsert({cliente_id:me.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth},{onConflict:'endpoint'});
  if(error)throw error;avviso('Notifiche attivate su questo dispositivo.')}
 // ---- struttura
-async function render(){$app.replaceChildren();
+async function render(){const id=++rid;const root=el('div');await rendi(root);if(id===rid)$app.replaceChildren(root)}
+async function rendi($app){
  const top=el('div');
  if(studio()){const c=card(top);c.append(el('b','Area studio'));
   if(!clienti.length){c.append(el('p','Nessun cliente. Crea i clienti in Supabase: Authentication > Users > Add user.'))}
@@ -86,10 +89,12 @@ async function sezF24(box){
  if(!fs.length)box.append(el('p','Nessun F24 caricato.'));
  fs.forEach(f=>{const c=card(box),r=el('div','','riga'),g=el('div','','giorno'),x=el('div');
   g.append(el('b',f.scadenza.slice(8)),el('small',MESI[+f.scadenza.slice(5,7)-1]+' '+f.scadenza.slice(0,4)));
-  x.append(el('b',f.titolo),el('div',eur(f.importo)),el('span',f.pagato?'\u2713 Pagato':'Da pagare','stato'+(f.pagato?' ok':'')));r.append(g,x);c.append(r);
+  x.append(el('b',f.titolo),el('div',eur(f.importo)),el('span',f.pagato?'\u2713 Pagato'+(f.data_pagamento?' il '+data(f.data_pagamento):''):'Da pagare','stato'+(f.pagato?' ok':'')));r.append(g,x);c.append(r);
   if(f.note)c.append(el('p',f.note));
   if(f.file_path)btn(c,'Apri PDF',async()=>{const w=window.open('','_blank');const {data:u,error}=await sb.storage.from('f24').createSignedUrl(f.file_path,300);if(error||!u){w?.close();throw error}if(w)w.location=u.signedUrl;else location.href=u.signedUrl},true);
-  if(studio()){btn(c,f.pagato?'Segna da pagare':'Segna pagato',async()=>{const {error}=await sb.from('f24').update({pagato:!f.pagato}).eq('id',f.id);if(error)throw error;render()},true);
+  let dp=null;const oggi=new Date().toLocaleDateString('sv-SE');if(!f.pagato){dp=campo(c,'Data di pagamento','date',oggi);dp.max=oggi}
+  btn(c,f.pagato?'Segna da pagare':'Segna come pagato',async()=>{if(!f.pagato&&!dp.value){avviso('Indica la data di pagamento.');return}const {error}=await sb.rpc('segna_pagato',{p_id:f.id,p_pagato:!f.pagato,p_data:f.pagato?null:dp.value});if(error)throw error;render()},f.pagato);
+  if(studio()){
    btn(c,'Elimina',async()=>{if(!confirm('Eliminare questo F24?'))return;const {error}=await sb.from('f24').delete().eq('id',f.id);if(error)throw error;if(f.file_path)await sb.storage.from('f24').remove([f.file_path]);render()},true)}});
  if(studio()){const c=card(box);c.append(el('h2','Nuovo F24'));const t=campo(c,'Titolo'),s=campo(c,'Scadenza','date'),i=campo(c,'Importo \u20ac','number'),n=campo(c,'Descrizione per il cliente','area'),p=campo(c,'PDF','file');p.accept='application/pdf';
   btn(c,'Carica F24',async()=>{const file=p.files[0];if(!t.value.trim()||!s.value||!file){avviso('Servono titolo, scadenza e PDF.');return}
