@@ -1,5 +1,5 @@
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Area clienti – Dott. Andrea Citro</title><link rel="icon" href="logo.jpg">
+<title>Area clienti – Dott. Andrea Citro</title><link rel="icon" href="logo.jpg"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="theme-color" content="#1633c4"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Studio Citro">
 <style>
 :root{color-scheme:light;--bg:#fff;--card:#f3f5fa;--ink:#1e293b;--acc:#1633c4}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
@@ -34,6 +34,7 @@ const campo=(p,t,tipo='text',v='')=>{const l=el('label',t);const i=el(tipo==='ar
 const btn=(p,t,fn,sec)=>{const b=el('button',t,sec?'sec':'');b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){errore(e)}b.disabled=false};p.append(b);return b};
 const card=p=>{const d=el('div','','c');p.append(d);return d};
 
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>console.error('sw',e));
 // ---- accesso
 function login(){me=null;$app.replaceChildren();
  const d=el('div','','log'),im=el('img');im.src='logo.jpg';im.alt='Logo';d.append(im,el('h1','Dott. Andrea Citro'),el('b','Commercialista & Revisore Legale dei Conti'));
