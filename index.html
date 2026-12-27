@@ -42,10 +42,38 @@ const azzera=async()=>{if(document.hidden)return;navigator.clearAppBadge?.().cat
 document.addEventListener('visibilitychange',azzera);azzera();
 // ---- copia dei dati (solo studio)
 async function copiaDati(){
- const T={profiles:['id'],f24:['id'],salvadanaio:['cliente_id','origine','anno'],costi:['cliente_id','data','importo'],richieste:['created_at'],parametri_inps:['anno']},copia={creata_il:new Date().toISOString()};
+ const T={profiles:['id'],f24:['id'],salvadanaio:['cliente_id','origine','anno'],costi:['cliente_id','data','importo'],richieste:['created_at'],parametri_inps:['anno'],versamenti:['id']},copia={creata_il:new Date().toISOString()};
  for(const [t,chiavi] of Object.entries(T)){const righe=[];for(let da=0;;){let q=sb.from(t).select('*');chiavi.forEach(k=>q=q.order(k));const {data:d,error}=await q.range(da,da+499);if(error)throw error;if(!d.length)break;righe.push(...d);da+=d.length}copia[t]=righe}
  const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(copia,null,1)],{type:'application/json'}));a.download=`copia-studio-${new Date().toLocaleDateString('sv-SE')}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
  avviso(`Copia scaricata: ${copia.profiles.length} profili, ${copia.f24.length} scadenze.`)}
+// ---- saldo e acconti
+const TIPI={saldo:'Saldo',acc1:'Primo acconto',acc2:'Secondo acconto'},VOCI={imposta:'Imposta sostitutiva',inps:'INPS'};
+async function sezVers(box){
+ const {data:V,error}=await sb.from('versamenti').select('*').eq('cliente_id',cid).eq('anno',anno).order('scadenza');if(error){errore(error,'versamenti');return}
+ const c=card(box),aperti=V.filter(x=>!x.pagato),oggi=new Date().toLocaleDateString('sv-SE'),tot=a=>eur(a.reduce((n,x)=>n+Math.round(x.importo*100),0)/100);
+ c.append(el('h2',`Saldo e acconti ${anno}`));
+ const prossima=aperti.find(x=>x.scadenza>=oggi)?.scadenza,scaduti=aperti.filter(x=>x.scadenza<oggi);
+ let testo=!V.length?'Lo studio non ha ancora inserito i versamenti.':!aperti.length?'Tutti i versamenti risultano pagati.':'';
+ if(scaduti.length)testo+=`Scaduti e non segnati come pagati: ${tot(scaduti)}\n`;
+ if(prossima)testo+=`Entro il ${data(prossima)} servono ${tot(aperti.filter(x=>x.scadenza===prossima))}\n`;
+ if(aperti.length)testo+=`Totale ancora da pagare: ${tot(aperti)}`;
+ c.append(el('div',testo,'salva'));
+ V.forEach(x=>{c.append(el('p',`${data(x.scadenza)} \u00b7 ${TIPI[x.tipo]}, ${VOCI[x.voce]}${x.rate>1?` (rata ${x.rata} di ${x.rate})`:''}: ${eur(x.importo)}${x.pagato?' \u2713 pagata':''}`));
+  btn(c,x.pagato?'Annulla pagamento':'Segna pagata',async()=>{const {error}=await sb.rpc('segna_versamento',{p_id:x.id,p_pagato:!x.pagato});if(error)throw error;render()},true);
+  if(studio())btn(c,'Elimina',async()=>{if(!confirm('Eliminare questa riga?'))return;const {error}=await sb.from('versamenti').delete().eq('id',x.id);if(error)throw error;render()},true)});
+ if(!studio())return;
+ const scelta=(t,o)=>{const l=el('label',t),q=el('select');Object.entries(o).forEach(([k,v])=>q.add(new Option(v,k)));l.append(q);c.append(l);return q};
+ c.append(el('h2','Nuovo versamento'));
+ const tp=scelta('Tipo',TIPI),vc=scelta('Voce',VOCI),imp=campo(c,'Importo totale (\u20ac)','number'),dt=campo(c,'Scadenza della prima rata','date',`${anno}-06-30`),n=scelta('Numero di rate',{1:'1',2:'2',3:'3',4:'4',5:'5',6:'6',7:'7'});
+ const piano=el('div');let righe=[];const azzera=()=>{piano.replaceChildren();righe=[]};
+ tp.onchange=()=>{n.disabled=tp.value==='acc2';if(n.disabled){n.value=1;dt.value=`${anno}-11-30`}azzera()};[imp,dt,n,vc].forEach(x=>x.oninput=azzera);
+ btn(c,'Prepara le rate',async()=>{azzera();const N=+n.value,cent=Math.round(+imp.value*100),mese=+dt.value.slice(5,7);
+  if(!(cent>0)||!dt.value){avviso('Indica importo e data.');return}if(N>1&&mese+N-1>12){avviso('Le rate devono chiudersi entro il 16 dicembre.');return}
+  for(let k=0;k<N;k++){const m=mese+k,d=k?`${dt.value.slice(0,4)}-${String(m).padStart(2,'0')}-${m===8?20:16}`:dt.value,q=Math.floor(cent/N)+(k<cent%N?1:0);
+   righe.push([campo(piano,`Rata ${k+1}: data`,'date',d),campo(piano,`Rata ${k+1}: importo (\u20ac)`,'number',(q/100).toFixed(2))])}
+  btn(piano,'Salva le rate',async()=>{if(righe.some(([d,i])=>!d.value||!(+i.value>0))){avviso('Completa date e importi.');return}
+   const {error}=await sb.from('versamenti').insert(righe.map(([d,i],k)=>({cliente_id:cid,anno,tipo:tp.value,voce:vc.value,rata:k+1,rate:righe.length,scadenza:d.value,importo:+i.value})));if(error)throw error;avviso('Versamenti salvati.');render()})});
+ c.append(piano,el('small','Gli importi sono divisi in parti uguali, senza interessi: aggiungili prima di salvare e controlla le date.'))}
 // ---- privacy
 const CITTA='Cisterna di Latina (LT)',PIVA='03323980593'; // da compilare
 const PRIVACY=[
@@ -153,6 +181,7 @@ async function sezSal(box){
  const tassi=g=>({aliquota_inps:+{sep:par.sep,art:par.art,com:par.com,spc:9.19,spa:33}[g],contributo_fisso:g==='art'?+par.art_fisso:g==='com'?+par.com_fisso:0,minimale:g==='art'||g==='com'?+par.minimale:0});
  const la=el('label','Anno'),sa=el('select');for(let y=2026;y<=2037;y++)sa.add(new Option(y,y));sa.value=anno;sa.onchange=()=>{anno=+sa.value;render()};la.append(sa);box.append(la);
  if(par.anno!==anno)box.append(el('p',`Valori INPS ${anno} non ancora inseriti: stima provvisoria con quelli del ${par.anno}.`,'stato'));
+ await sezVers(box);
  const R=Object.fromEntries(rows.filter(x=>x.anno===anno).map(r=>[r.origine,r]));let modo=me.modo_salvadanaio;
  if(!studio()){const g=el('div');[['cliente','Faccio da me'],['studio','Dati dello studio']].forEach(([k,t])=>{const b=el('button',((modo==='studio')===(k==='studio')?'\u2713 ':'')+t,'sec');b.onclick=async()=>{const {error}=await sb.rpc('imposta_modo',{m:k==='studio'?'studio':'mio'});if(error){errore(error);return}me.modo_salvadanaio=k==='studio'?'studio':'mio';render()};g.append(b)});box.append(g)}
  const usaStudio=studio()||modo==='studio',orig=usaStudio?'studio':'cliente',lock=!studio()&&usaStudio;
