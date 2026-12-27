@@ -45,17 +45,19 @@ function login(){me=null;$app.replaceChildren();
  const d=el('div','','log'),im=el('img');im.src='logo.jpg';im.alt='Logo';d.append(im,el('h1','Dott. Andrea Citro'),el('b','Commercialista & Revisore Legale dei Conti'));
  const m=el('p','','motto');m.append('Al tuo fianco in ogni scelta:',el('b','costruiamo insieme il tuo futuro.'));d.append(m);
  const e=campo(d,'EMAIL','email'),p=campo(d,'PASSWORD','password');e.autocomplete='username';p.autocomplete='current-password';
+ e.value=new URLSearchParams(location.search).get('email')||'';
  btn(d,'Accedi alla tua Area',async()=>{const {error}=await sb.auth.signInWithPassword({email:e.value.trim(),password:p.value});if(error)avviso('Email o password non corrette.')});
  const r=el('button','Hai dimenticato la password?','sec');r.onclick=async()=>{if(!e.value.trim()){avviso('Scrivi prima la tua email.');return}
   const {error}=await sb.auth.resetPasswordForEmail(e.value.trim(),{redirectTo:location.origin+location.pathname});if(error)errore(error);else avviso('Se l\u2019email \u00e8 registrata, riceverai un link.')};d.append(r);
  $app.append(d)}
-function nuovaPw(){$app.replaceChildren();const d=el('div','','c');d.append(el('h2','Scegli la nuova password'));const p=campo(d,'Nuova password (almeno 8 caratteri)','password');p.autocomplete='new-password';
- btn(d,'Salva',async()=>{if(p.value.length<8){avviso('Servono almeno 8 caratteri.');return}const {error}=await sb.auth.updateUser({password:p.value});if(error){errore(error);return}recupero=false;avvia()});$app.append(d)}
+function nuovaPw(){$app.replaceChildren();const d=el('div','','c');d.append(el('h2','Scegli la tua password personale'));const p=campo(d,'Nuova password (almeno 8 caratteri)','password');p.autocomplete='new-password';
+ const p2=campo(d,'Ripeti la password','password');
+ btn(d,'Salva',async()=>{if(p.value!==p2.value){avviso('Le due password non coincidono.');return}if(p.value.length<8){avviso('Servono almeno 8 caratteri.');return}const {error}=await sb.auth.updateUser({password:p.value,data:{pw_cambiata:true}});if(error){errore(error);return}recupero=false;avvia()});$app.append(d)}
 async function avvia(){if(avviando)return;avviando=true;try{await avvia2()}finally{avviando=false}}
 async function avvia2(){
  const {data:{user}}=await sb.auth.getUser();if(!user){login();return}
  const {data:pr,error}=await sb.from('profiles').select('*').eq('id',user.id).single();if(error||!pr){errore(error,'profilo');login();return}
- me=pr;if(studio()){const {data:cl}=await sb.from('profiles').select('id,nome,email').eq('ruolo','cliente').order('nome');clienti=cl||[];cid=clienti[0]?.id||null}else cid=me.id;
+ me=pr;if(!studio()&&!user.user_metadata?.pw_cambiata){nuovaPw();return}if(studio()){const {data:cl}=await sb.from('profiles').select('id,nome,email').eq('ruolo','cliente').order('nome');clienti=cl||[];cid=clienti[0]?.id||null}else cid=me.id;
  sez=null;render()}
 sb.auth.onAuthStateChange((ev,s)=>{if(ev==='PASSWORD_RECOVERY'){recupero=true;setTimeout(nuovaPw,0)}else if(ev==='SIGNED_OUT'){me=null;login()}else if((ev==='INITIAL_SESSION'||ev==='SIGNED_IN')&&!recupero){if(s&&!me)setTimeout(avvia,0);else if(!s)login()}});
 
