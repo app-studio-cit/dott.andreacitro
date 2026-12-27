@@ -40,6 +40,12 @@ const card=p=>{const d=el('div','','c');p.append(d);return d};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>console.error('sw',e));
 const azzera=async()=>{if(document.hidden)return;navigator.clearAppBadge?.().catch(()=>{});const g=await navigator.serviceWorker?.getRegistration();(await g?.getNotifications())?.forEach(n=>n.close())};
 document.addEventListener('visibilitychange',azzera);azzera();
+// ---- copia dei dati (solo studio)
+async function copiaDati(){
+ const T={profiles:['id'],f24:['id'],salvadanaio:['cliente_id','origine','anno'],costi:['cliente_id','data','importo'],richieste:['created_at'],parametri_inps:['anno']},copia={creata_il:new Date().toISOString()};
+ for(const [t,chiavi] of Object.entries(T)){const righe=[];for(let da=0;;){let q=sb.from(t).select('*');chiavi.forEach(k=>q=q.order(k));const {data:d,error}=await q.range(da,da+499);if(error)throw error;if(!d.length)break;righe.push(...d);da+=d.length}copia[t]=righe}
+ const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(copia,null,1)],{type:'application/json'}));a.download=`copia-studio-${new Date().toLocaleDateString('sv-SE')}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+ avviso(`Copia scaricata: ${copia.profiles.length} profili, ${copia.f24.length} scadenze.`)}
 // ---- privacy
 const CITTA='Cisterna di Latina (LT)',PIVA='03323980593'; // da compilare
 const PRIVACY=[
@@ -88,6 +94,7 @@ async function rendi($app){
  if(studio()){const c=card(top);c.append(el('b','Area studio'));
   if(!clienti.length){c.append(el('p','Nessun cliente. Crea i clienti in Supabase: Authentication > Users > Add user.'))}
   else{const s=el('select');clienti.forEach(x=>s.add(new Option(x.nome||x.email,x.id)));s.value=cid;s.onchange=()=>{cid=s.value;render()};c.append(s)}
+  btn(c,'Scarica copia dei dati',copiaDati,true);
   btn(c,'Esci',()=>sb.auth.signOut(),true)}
  $app.append(top);
  if(!cid){return}
