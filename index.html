@@ -11,7 +11,7 @@ button{background:var(--acc);color:#fff;border:0;cursor:pointer}button.sec{backg
 .m-f24{background:#d5ece4}.m-sal{background:#fbe8b8}.m-info{background:#dbe6fb}.m-nota{background:#f8dcd6}
 .riga{display:flex;gap:14px;align-items:center}.giorno{background:var(--acc);color:#fff;border-radius:12px;padding:8px;min-width:84px;text-align:center}.giorno b{display:block;font-size:1.8rem}
 .stato{background:#fbe8b8;color:#5c4300;border-radius:99px;padding:2px 10px;font-size:.85rem}.stato.ok{background:#d5ece4;color:#123c35}
-.salva{white-space:pre-line;background:#fbe8b8;color:#3d2e00;border-radius:14px;padding:16px;font-weight:700;margin-top:10px}progress{width:100%;accent-color:#d9a21b;margin-top:10px}
+.avvisoF24{background:#fbe8b8;color:#3d2e00;font-weight:700;margin-top:12px;padding:14px;text-align:left}.avvisoF24.scaduto{background:#f8dcd6;color:#7a1f12}.salva{white-space:pre-line;background:#fbe8b8;color:#3d2e00;border-radius:14px;padding:16px;font-weight:700;margin-top:10px}progress{width:100%;accent-color:#d9a21b;margin-top:10px}
 .toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:488px;margin:auto;background:#14251f;color:#fff;padding:12px;border-radius:10px;z-index:9}
 .log{text-align:center;margin-top:24px}.log img{width:110px;padding:12px;background:#fff;border-radius:28px;box-shadow:0 8px 28px #1633c433}
 .motto{font-family:Georgia,serif;font-size:1.15rem;color:#475569;margin:14px 0}.motto b{display:block;color:var(--acc)}.msg{margin:6px 0;white-space:pre-wrap}.me{color:var(--acc)}.contatto{display:block;text-align:center;padding:10px;margin-top:8px;border-radius:8px;background:var(--acc);color:#fff;text-decoration:none}
@@ -58,9 +58,11 @@ async function sezVers(box){
  if(prossima)testo+=`Entro il ${data(prossima)} servono ${tot(aperti.filter(x=>x.scadenza===prossima))}\n`;
  if(aperti.length)testo+=`Totale ancora da pagare: ${tot(aperti)}`;
  c.append(el('div',testo,'salva'));
- V.forEach(x=>{c.append(el('p',`${data(x.scadenza)} \u00b7 ${TIPI[x.tipo]}, ${VOCI[x.voce]}${x.rate>1?` (rata ${x.rata} di ${x.rate})`:''}: ${eur(x.importo)}${x.pagato?' \u2713 pagata':''}`));
-  btn(c,x.pagato?'Annulla pagamento':'Segna pagata',async()=>{const {error}=await sb.rpc('segna_versamento',{p_id:x.id,p_pagato:!x.pagato});if(error)throw error;render()},true);
-  if(studio())btn(c,'Elimina',async()=>{if(!confirm('Eliminare questa riga?'))return;const {error}=await sb.from('versamenti').delete().eq('id',x.id);if(error)throw error;render()},true)});
+ [...new Set(V.map(x=>x.scadenza))].forEach(d=>{const g=V.filter(x=>x.scadenza===d),da=g.filter(x=>!x.pagato),k=card(c);
+  k.append(el('b',`F24 del ${data(d)}: ${tot(g)}`),el('span',da.length?' Da pagare':' \u2713 Pagato','stato'+(da.length?'':' ok')));
+  g.forEach(x=>{k.append(el('p',`${TIPI[x.tipo]}, ${VOCI[x.voce]}${x.rate>1?` (rata ${x.rata} di ${x.rate})`:''}: ${eur(x.importo)}`));
+   if(studio())btn(k,`Elimina ${VOCI[x.voce]}`,async()=>{if(!confirm('Eliminare questa riga?'))return;const {error}=await sb.from('versamenti').delete().eq('id',x.id);if(error)throw error;render()},true)});
+  btn(k,da.length?'Segna F24 pagato':'Annulla pagamento',async()=>{const p=da.length>0;for(const x of (p?da:g)){const {error}=await sb.rpc('segna_versamento',{p_id:x.id,p_pagato:p});if(error)throw error}render()},!da.length)});
  if(!studio())return;
  const scelta=(t,o)=>{const l=el('label',t),q=el('select');Object.entries(o).forEach(([k,v])=>q.add(new Option(v,k)));l.append(q);c.append(l);return q};
  c.append(el('h2','Nuovo versamento'));
@@ -129,6 +131,9 @@ async function rendi($app){
  if(!sez){const cl=studio()?clienti.find(x=>x.id===cid):me;const h=el('header'),im=el('img');im.src='logo.jpg';im.alt='';h.append(im,el('h1',(studio()?'Cliente: ':'Ciao, ')+(cl?.nome||cl?.email||'')),el('small','Dott. Andrea Citro'));
   const {data:f}=await sb.from('f24').select('titolo,scadenza,importo').eq('cliente_id',cid).eq('pagato',false).order('scadenza').limit(1);
   h.append(el('div',f?.[0]?`Prossima scadenza: ${data(f[0].scadenza)} \u00b7 ${f[0].titolo} ${f[0].importo==null?'':'\u00b7 '+eur(f[0].importo)}`:'Nessuna scadenza aperta'));$app.append(h);
+  const {data:vs}=await sb.from('versamenti').select('scadenza,importo').eq('cliente_id',cid).eq('pagato',false).order('scadenza');
+  if(vs?.length){const d=vs[0].scadenza,sc=d<new Date().toLocaleDateString('sv-SE'),somma=vs.filter(x=>x.scadenza===d).reduce((n,x)=>n+Math.round(x.importo*100),0)/100;
+   const al=el('button',`\u26a0\ufe0f ${sc?'F24 scaduto il':'Prossimo F24: entro il'} ${data(d)}, ${eur(somma)}. Tocca per i dettagli.`,'avvisoF24'+(sc?' scaduto':''));al.setAttribute('role','alert');al.onclick=()=>{anno=+d.slice(0,4);sez='sal';render()};$app.append(al)}
   const m=el('nav','','menu');Object.entries(TITOLI).forEach(([k,t])=>{const b=el('button','','m-'+k),s=el('span','','ic');if(ICO[k])s.innerHTML='<svg viewBox="0 0 48 48" width="52" height="52" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICO[k]+'</svg>';else s.textContent=k==='info'?'\ud83d\udcac':'\ud83d\udce3';b.append(s,el('b',t));b.onclick=()=>{sez=k;render();scrollTo(0,0)};m.append(b)});$app.append(m);
   if(!studio()){const k=card($app);k.append(el('h2','Contattami'));[['Scrivimi su WhatsApp','https://wa.me/393289146357?text='+encodeURIComponent('Buongiorno dottore, sono '+(me.nome||me.email)+'. ')],['Inviami un\u2019email','mailto:dott.andreacitro@gmail.com']].forEach(([t,u])=>{const a=el('a',t,'contatto');a.href=u;a.target='_blank';a.rel='noopener';k.append(a)});btn($app,'\ud83d\udd14 Attiva notifiche su questo dispositivo',attivaPush);btn($app,'Informativa privacy',privacy,true);btn($app,'Esci',()=>sb.auth.signOut(),true)}return}
  const back=el('button','\u2039 Torna alla home','sec');back.onclick=()=>{sez=null;render()};$app.append(back,el('h1',TITOLI[sez]));
