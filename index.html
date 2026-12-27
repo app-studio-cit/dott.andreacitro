@@ -40,6 +40,18 @@ const card=p=>{const d=el('div','','c');p.append(d);return d};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>console.error('sw',e));
 const azzera=async()=>{if(document.hidden)return;navigator.clearAppBadge?.().catch(()=>{});const g=await navigator.serviceWorker?.getRegistration();(await g?.getNotifications())?.forEach(n=>n.close())};
 document.addEventListener('visibilitychange',azzera);azzera();
+// ---- privacy
+const CITTA='Cisterna di Latina (LT)',PIVA=''; // da compilare
+const PRIVACY=[
+['Titolare del trattamento',`Dott. Andrea Citro, Via A. Ciotti n. 9${CITTA?', '+CITTA:''}${PIVA?'. Partita IVA '+PIVA:''}. Email: dott.andreacitro@gmail.com.`],
+['Quali dati trattiamo','Nome ed email, scadenze, F24 e relativi documenti, stato e data dei pagamenti, fatturato, incassi, contributi e dati fiscali, costi inseriti, messaggi, dati tecnici di accesso e, se attivi le notifiche, l\u2019identificativo del tuo dispositivo.'],
+['Perch\u00e9 e su quale base','Per svolgere l\u2019incarico professionale (art. 6.1.b GDPR) e adempiere agli obblighi di legge (art. 6.1.c). Le notifiche sono inviate solo se le attivi (art. 6.1.a): puoi disattivarle dalle impostazioni del dispositivo.'],
+['Chi pu\u00f2 trattarli','Il titolare e i fornitori tecnici necessari: Supabase (database, documenti, accessi), GitHub (pubblicazione dell\u2019app), jsDelivr (librerie software), Google (email) e i servizi di notifica di Google o Apple. Se scrivi su WhatsApp si applica anche l\u2019informativa di WhatsApp. I dati non sono venduti n\u00e9 usati per pubblicit\u00e0.'],
+['Trasferimenti fuori dall\u2019UE','Alcuni fornitori possono trattare dati fuori dallo Spazio Economico Europeo, con le garanzie previste dagli artt. 44 e seguenti del GDPR, come decisioni di adeguatezza o clausole contrattuali standard.'],
+['Per quanto tempo','Per la durata dell\u2019incarico e poi per il tempo richiesto dagli obblighi di legge, di regola fino a 10 anni per documenti e dati contabili.'],
+['Se non fornisci i dati','I dati necessari all\u2019incarico servono per usare l\u2019area clienti; le notifiche sono facoltative.'],
+['I tuoi diritti','Puoi chiedere accesso, rettifica, cancellazione, limitazione, portabilit\u00e0, opporti nei casi previsti e revocare il consenso scrivendo all\u2019email del titolare. Puoi inoltre proporre reclamo al Garante per la protezione dei dati personali.']];
+function privacy(){const d=el('div','','c'),torna=()=>me?render():login();d.append(el('h2','Informativa privacy'));PRIVACY.forEach(([t,x])=>d.append(el('b',t),el('p',x)));btn(d,'Torna indietro',torna,true);$app.replaceChildren(d);scrollTo(0,0)}
 // ---- accesso
 function login(){me=null;$app.replaceChildren();
  const d=el('div','','log'),im=el('img');im.src='logo.jpg';im.alt='Logo';d.append(im,el('h1','Dott. Andrea Citro'),el('b','Commercialista & Revisore Legale dei Conti'));
@@ -48,7 +60,7 @@ function login(){me=null;$app.replaceChildren();
  e.value=new URLSearchParams(location.search).get('email')||'';
  btn(d,'Accedi alla tua Area',async()=>{const {error}=await sb.auth.signInWithPassword({email:e.value.trim(),password:p.value});if(error)avviso('Email o password non corrette.')});
  const r=el('button','Hai dimenticato la password?','sec');r.onclick=async()=>{if(!e.value.trim()){avviso('Scrivi prima la tua email.');return}
-  const {error}=await sb.auth.resetPasswordForEmail(e.value.trim(),{redirectTo:location.origin+location.pathname});if(error)errore(error);else avviso('Se l\u2019email \u00e8 registrata, riceverai un link.')};d.append(r);
+  const {error}=await sb.auth.resetPasswordForEmail(e.value.trim(),{redirectTo:location.origin+location.pathname});if(error)errore(error);else avviso('Se l\u2019email \u00e8 registrata, riceverai un link.')};d.append(r);btn(d,'Informativa privacy',privacy,true);
  $app.append(d)}
 function nuovaPw(){$app.replaceChildren();const d=el('div','','c');d.append(el('h2','Scegli la tua password personale'));const p=campo(d,'Nuova password (almeno 8 caratteri)','password');p.autocomplete='new-password';
  const p2=campo(d,'Ripeti la password','password');
@@ -83,7 +95,7 @@ async function rendi($app){
   const {data:f}=await sb.from('f24').select('titolo,scadenza,importo').eq('cliente_id',cid).eq('pagato',false).order('scadenza').limit(1);
   h.append(el('div',f?.[0]?`Prossima scadenza: ${data(f[0].scadenza)} \u00b7 ${f[0].titolo} ${f[0].importo==null?'':'\u00b7 '+eur(f[0].importo)}`:'Nessuna scadenza aperta'));$app.append(h);
   const m=el('nav','','menu');Object.entries(TITOLI).forEach(([k,t])=>{const b=el('button','','m-'+k),s=el('span','','ic');if(ICO[k])s.innerHTML='<svg viewBox="0 0 48 48" width="52" height="52" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICO[k]+'</svg>';else s.textContent=k==='info'?'\ud83d\udcac':'\ud83d\udce3';b.append(s,el('b',t));b.onclick=()=>{sez=k;render();scrollTo(0,0)};m.append(b)});$app.append(m);
-  if(!studio()){const k=card($app);k.append(el('h2','Contattami'));[['Scrivimi su WhatsApp','https://wa.me/393289146357?text='+encodeURIComponent('Buongiorno dottore, sono '+(me.nome||me.email)+'. ')],['Inviami un\u2019email','mailto:dott.andreacitro@gmail.com']].forEach(([t,u])=>{const a=el('a',t,'contatto');a.href=u;a.target='_blank';a.rel='noopener';k.append(a)});btn($app,'\ud83d\udd14 Attiva notifiche su questo dispositivo',attivaPush);btn($app,'Esci',()=>sb.auth.signOut(),true)}return}
+  if(!studio()){const k=card($app);k.append(el('h2','Contattami'));[['Scrivimi su WhatsApp','https://wa.me/393289146357?text='+encodeURIComponent('Buongiorno dottore, sono '+(me.nome||me.email)+'. ')],['Inviami un\u2019email','mailto:dott.andreacitro@gmail.com']].forEach(([t,u])=>{const a=el('a',t,'contatto');a.href=u;a.target='_blank';a.rel='noopener';k.append(a)});btn($app,'\ud83d\udd14 Attiva notifiche su questo dispositivo',attivaPush);btn($app,'Informativa privacy',privacy,true);btn($app,'Esci',()=>sb.auth.signOut(),true)}return}
  const back=el('button','\u2039 Torna alla home','sec');back.onclick=()=>{sez=null;render()};$app.append(back,el('h1',TITOLI[sez]));
  const box=el('div');$app.append(box);
  try{await({f24:sezF24,sal:sezSal,info:sezInfo,nota:sezNota}[sez])(box)}catch(e){errore(e,sez)}}
