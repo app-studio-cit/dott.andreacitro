@@ -49,21 +49,22 @@ async function copiaDati(){
 // ---- saldo e acconti
 const TIPI={saldo:'Saldo',acc1:'Primo acconto',acc2:'Secondo acconto'},VOCI={imposta:'Imposta sostitutiva',inps:'INPS'};
 async function sezVers(box){
- const {data:V,error}=await sb.from('versamenti').select('*').eq('cliente_id',cid).eq('anno',anno).order('scadenza');if(error){errore(error,'versamenti');return}
- const c=card(box),aperti=V.filter(x=>!x.pagato),oggi=new Date().toLocaleDateString('sv-SE'),tot=a=>eur(a.reduce((n,x)=>n+Math.round(x.importo*100),0)/100);
- c.append(el('h2',`Saldo e acconti ${anno}`));
- const prossima=aperti.find(x=>x.scadenza>=oggi)?.scadenza,scaduti=aperti.filter(x=>x.scadenza<oggi);
- let testo=!V.length?'Lo studio non ha ancora inserito i versamenti.':!aperti.length?'Tutti i versamenti risultano pagati.':'';
- if(scaduti.length)testo+=`Scaduti e non segnati come pagati: ${tot(scaduti)}\n`;
- if(prossima)testo+=`Entro il ${data(prossima)} servono ${tot(aperti.filter(x=>x.scadenza===prossima))}\n`;
- if(aperti.length)testo+=`Totale ancora da pagare: ${tot(aperti)}`;
- c.append(el('div',testo,'salva'));
- [...new Set(V.map(x=>x.scadenza))].forEach(d=>{const g=V.filter(x=>x.scadenza===d),da=g.filter(x=>!x.pagato),k=card(c);
-  k.append(el('b',`F24 del ${data(d)}: ${tot(g)}`),el('span',da.length?' Da pagare':' \u2713 Pagato','stato'+(da.length?'':' ok')));
-  g.forEach(x=>{k.append(el('p',`${TIPI[x.tipo]}, ${VOCI[x.voce]}${x.rate>1?` (rata ${x.rata} di ${x.rate})`:''}: ${eur(x.importo)}`));
-   if(studio())btn(k,`Elimina ${VOCI[x.voce]}`,async()=>{if(!confirm('Eliminare questa riga?'))return;const {error}=await sb.from('versamenti').delete().eq('id',x.id);if(error)throw error;render()},true)});
-  btn(k,da.length?'Segna F24 pagato':'Annulla pagamento',async()=>{const p=da.length>0;for(const x of (p?da:g)){const {error}=await sb.rpc('segna_versamento',{p_id:x.id,p_pagato:p});if(error)throw error}render()},!da.length)});
+ const {data:V,error}=await sb.from('versamenti').select('*').eq('cliente_id',cid).order('scadenza');if(error){errore(error,'versamenti');return}
+ const tot=a=>eur(a.reduce((n,x)=>n+Math.round(x.importo*100),0)/100);
+ if(V.length)[...box.children].forEach(x=>{if(x.tagName==='P')x.remove()});
+ [...new Set(V.map(x=>x.scadenza))].forEach(d=>{const g=V.filter(x=>x.scadenza===d),da=g.filter(x=>!x.pagato),file=g.find(x=>x.file_path)?.file_path,k=card(box),r=el('div','','riga'),gg=el('div','','giorno'),x=el('div');k.dataset.d=d;
+  gg.append(el('b',d.slice(8)),el('small',MESI[+d.slice(5,7)-1]+' '+d.slice(0,4)));x.append(el('b','F24 saldo e acconti'),el('div',tot(g)),el('span',da.length?'Da pagare':'\u2713 Pagato','stato'+(da.length?'':' ok')));r.append(gg,x);k.append(r);
+  g.forEach(v=>{k.append(el('p',`${TIPI[v.tipo]} ${v.anno}, ${VOCI[v.voce]}${v.rate>1?` (rata ${v.rata} di ${v.rate})`:''}: ${eur(v.importo)}`));
+   if(studio())btn(k,`Elimina ${VOCI[v.voce]}`,async()=>{if(!confirm('Eliminare questa riga?'))return;const {error}=await sb.from('versamenti').delete().eq('id',v.id);if(error)throw error;if(v.file_path&&!g.some(y=>y.id!==v.id&&y.file_path===v.file_path))await sb.storage.from('f24').remove([v.file_path]);render()},true)});
+  if(file)btn(k,'Apri PDF',async()=>{const w=window.open('','_blank');const {data:u,error}=await sb.storage.from('f24').createSignedUrl(file,300);if(error||!u){w?.close();throw error}if(w)w.location=u.signedUrl;else location.href=u.signedUrl},true);
+  btn(k,da.length?'Segna F24 pagato':'Annulla pagamento',async()=>{const p=da.length>0;for(const v of (p?da:g)){const {error}=await sb.rpc('segna_versamento',{p_id:v.id,p_pagato:p});if(error)throw error}render()},!da.length);
+  if(studio()){const f=campo(k,file?'Sostituisci il PDF':'Allega F24 in PDF','file');f.accept='application/pdf';f.onchange=async()=>{const n=f.files[0];if(!n)return;
+    const path=`${cid}/${Date.now()}-${n.name.replace(/[^\w.-]/g,'_')}`,up=await sb.storage.from('f24').upload(path,n,{contentType:'application/pdf'});if(up.error){errore(up.error);return}
+    const {error}=await sb.from('versamenti').update({file_path:path}).eq('cliente_id',cid).eq('scadenza',d);if(error){await sb.storage.from('f24').remove([path]);errore(error);return}
+    const vecchi=[...new Set(g.map(v=>v.file_path).filter(Boolean))];if(vecchi.length)await sb.storage.from('f24').remove(vecchi);avviso('PDF allegato.');render()}}});
+ [...box.children].filter(x=>x.dataset.d).sort((a,b)=>a.dataset.d.localeCompare(b.dataset.d)).forEach(x=>box.append(x));
  if(!studio())return;
+ const c=card(box);
  const scelta=(t,o)=>{const l=el('label',t),q=el('select');Object.entries(o).forEach(([k,v])=>q.add(new Option(v,k)));l.append(q);c.append(l);return q};
  c.append(el('h2','Nuovo versamento'));
  const tp=scelta('Tipo',TIPI),vc=scelta('Voce',VOCI),imp=campo(c,'Importo totale (\u20ac)','number'),dt=campo(c,'Scadenza della prima rata','date',`${anno}-06-30`),n=scelta('Numero di rate',{1:'1',2:'2',3:'3',4:'4',5:'5',6:'6',7:'7'});
@@ -74,7 +75,7 @@ async function sezVers(box){
   for(let k=0;k<N;k++){const m=mese+k,d=k?`${dt.value.slice(0,4)}-${String(m).padStart(2,'0')}-${m===8?20:16}`:dt.value,q=Math.floor(cent/N)+(k<cent%N?1:0);
    righe.push([campo(piano,`Rata ${k+1}: data`,'date',d),campo(piano,`Rata ${k+1}: importo (\u20ac)`,'number',(q/100).toFixed(2))])}
   btn(piano,'Salva le rate',async()=>{if(righe.some(([d,i])=>!d.value||!(+i.value>0))){avviso('Completa date e importi.');return}
-   const {error}=await sb.from('versamenti').insert(righe.map(([d,i],k)=>({cliente_id:cid,anno,tipo:tp.value,voce:vc.value,rata:k+1,rate:righe.length,scadenza:d.value,importo:+i.value})));if(error)throw error;avviso('Versamenti salvati.');render()})});
+   const {error}=await sb.from('versamenti').insert(righe.map(([d,i],k)=>({cliente_id:cid,anno:+dt.value.slice(0,4),tipo:tp.value,voce:vc.value,rata:k+1,rate:righe.length,scadenza:d.value,importo:+i.value})));if(error)throw error;avviso('Versamenti salvati.');render()})});
  c.append(piano,el('small','Gli importi sono divisi in parti uguali, senza interessi: aggiungili prima di salvare e controlla le date.'))}
 // ---- privacy
 const CITTA='Cisterna di Latina (LT)',PIVA='03323980593'; // da compilare
@@ -131,9 +132,13 @@ async function rendi($app){
  if(!sez){const cl=studio()?clienti.find(x=>x.id===cid):me;const h=el('header'),im=el('img');im.src='logo.jpg';im.alt='';h.append(im,el('h1',(studio()?'Cliente: ':'Ciao, ')+(cl?.nome||cl?.email||'')),el('small','Dott. Andrea Citro'));
   const {data:f}=await sb.from('f24').select('titolo,scadenza,importo').eq('cliente_id',cid).eq('pagato',false).order('scadenza').limit(1);
   h.append(el('div',f?.[0]?`Prossima scadenza: ${data(f[0].scadenza)} \u00b7 ${f[0].titolo} ${f[0].importo==null?'':'\u00b7 '+eur(f[0].importo)}`:'Nessuna scadenza aperta'));$app.append(h);
-  const {data:vs}=await sb.from('versamenti').select('scadenza,importo').eq('cliente_id',cid).eq('pagato',false).order('scadenza');
-  if(vs?.length){const d=vs[0].scadenza,sc=d<new Date().toLocaleDateString('sv-SE'),somma=vs.filter(x=>x.scadenza===d).reduce((n,x)=>n+Math.round(x.importo*100),0)/100;
-   const al=el('button',`\u26a0\ufe0f ${sc?'F24 scaduto il':'Prossimo F24: entro il'} ${data(d)}, ${eur(somma)}. Tocca per i dettagli.`,'avvisoF24'+(sc?' scaduto':''));al.setAttribute('role','alert');al.onclick=()=>{anno=+d.slice(0,4);sez='sal';render()};$app.append(al)}
+  const [{data:vs},{data:sc}]=await Promise.all([sb.from('versamenti').select('scadenza,importo').eq('cliente_id',cid).eq('pagato',false).order('scadenza'),sb.from('f24').select('*').eq('cliente_id',cid).eq('pagato',false).order('scadenza')]);
+  const oggi=new Date().toLocaleDateString('sv-SE'),gruppi={};(vs||[]).forEach(x=>gruppi[x.scadenza]=(gruppi[x.scadenza]||0)+Math.round(x.importo*100));
+  const rate=Object.entries(gruppi).map(([d,c])=>({d,t:`F24 saldo e acconti, ${eur(c/100)}`,s:'f24'}));
+  const scaduti=[...rate,...(sc||[]).map(f=>({d:f.scadenza,t:f.titolo+(f.importo==null?'':', '+eur(f.importo)),s:'f24'}))].filter(x=>x.d<oggi).sort((a,b)=>a.d.localeCompare(b.d));
+  const avvisa=(testo,x,cls)=>{const al=el('button',testo,'avvisoF24'+cls);al.onclick=()=>{sez=x.s;render();scrollTo(0,0)};$app.append(al)};
+  if(scaduti.length){const h3=el('h2',`\u26a0\ufe0f Scaduti e non segnati: ${scaduti.length}`);h3.setAttribute('role','alert');$app.append(h3);scaduti.forEach(x=>avvisa(`${data(x.d)} \u00b7 ${x.t}`,x,' scaduto'))}
+  const pr=rate.find(x=>x.d>=oggi);if(pr)avvisa(`Prossima rata: entro il ${data(pr.d)}, ${pr.t}`,pr,'')
   const m=el('nav','','menu');Object.entries(TITOLI).forEach(([k,t])=>{const b=el('button','','m-'+k),s=el('span','','ic');if(ICO[k])s.innerHTML='<svg viewBox="0 0 48 48" width="52" height="52" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICO[k]+'</svg>';else s.textContent=k==='info'?'\ud83d\udcac':'\ud83d\udce3';b.append(s,el('b',t));b.onclick=()=>{sez=k;render();scrollTo(0,0)};m.append(b)});$app.append(m);
   if(!studio()){const k=card($app);k.append(el('h2','Contattami'));[['Scrivimi su WhatsApp','https://wa.me/393289146357?text='+encodeURIComponent('Buongiorno dottore, sono '+(me.nome||me.email)+'. ')],['Inviami un\u2019email','mailto:dott.andreacitro@gmail.com']].forEach(([t,u])=>{const a=el('a',t,'contatto');a.href=u;a.target='_blank';a.rel='noopener';k.append(a)});btn($app,'\ud83d\udd14 Attiva notifiche su questo dispositivo',attivaPush);btn($app,'Informativa privacy',privacy,true);btn($app,'Esci',()=>sb.auth.signOut(),true)}return}
  const back=el('button','\u2039 Torna alla home','sec');back.onclick=()=>{sez=null;render()};$app.append(back,el('h1',TITOLI[sez]));
@@ -146,13 +151,14 @@ async function sezF24(box){
  if(!fs.length)box.append(el('p','Nessuna scadenza caricata.'));
  fs.forEach(f=>{const c=card(box),r=el('div','','riga'),g=el('div','','giorno'),x=el('div');
   g.append(el('b',f.scadenza.slice(8)),el('small',MESI[+f.scadenza.slice(5,7)-1]+' '+f.scadenza.slice(0,4)));
-  const prom=f.tipo?f.tipo==='promemoria':!f.file_path&&f.importo==null,fatto=prom?'Fatto':'Pagato';x.append(el('b',f.titolo),el('div',f.importo==null?(prom?'Promemoria':''):eur(f.importo)),el('span',prom?(f.pagato?'\u2713 Letto'+(f.data_pagamento?' il '+data(f.data_pagamento):''):'Da leggere'):(f.pagato?'\u2713 Pagato'+(f.data_pagamento?' il '+data(f.data_pagamento):''):'Da pagare'),'stato'+(f.pagato?' ok':'')));r.append(g,x);c.append(r);
+  const prom=f.tipo?f.tipo==='promemoria':!f.file_path&&f.importo==null,fatto=prom?'Fatto':'Pagato';c.dataset.d=f.scadenza;x.append(el('b',f.titolo),el('div',f.importo==null?(prom?'Promemoria':''):eur(f.importo)),el('span',prom?(f.pagato?'\u2713 Letto'+(f.data_pagamento?' il '+data(f.data_pagamento):''):'Da leggere'):(f.pagato?'\u2713 Pagato'+(f.data_pagamento?' il '+data(f.data_pagamento):''):'Da pagare'),'stato'+(f.pagato?' ok':'')));r.append(g,x);c.append(r);
   if(f.note)c.append(el('p',f.note));
   if(f.file_path)btn(c,'Apri PDF',async()=>{const w=window.open('','_blank');const {data:u,error}=await sb.storage.from('f24').createSignedUrl(f.file_path,300);if(error||!u){w?.close();throw error}if(w)w.location=u.signedUrl;else location.href=u.signedUrl},true);
   if(prom){if(!studio()&&!f.pagato)btn(c,'\u2713 Ho letto, grazie',async()=>{const {error}=await sb.rpc('segna_pagato',{p_id:f.id,p_pagato:true,p_data:null});if(error)throw error;avviso('Grazie, lo studio vedr\u00e0 che hai letto.');render()})}else{let dp=null;const oggi=new Date().toLocaleDateString('sv-SE');if(!f.pagato){dp=campo(c,prom?'Completato il':'Data di pagamento','date',oggi);dp.max=oggi}
   btn(c,f.pagato?(prom?'Riapri':'Segna da pagare'):(prom?'Segna come fatto':'Segna come pagato'),async()=>{if(!f.pagato&&!dp.value){avviso('Indica la data.');return}const {error}=await sb.rpc('segna_pagato',{p_id:f.id,p_pagato:!f.pagato,p_data:f.pagato?null:dp.value});if(error)throw error;render()},f.pagato)}
   if(studio()){
    btn(c,'Elimina',async()=>{if(!confirm('Eliminare questa scadenza?'))return;const {error}=await sb.from('f24').delete().eq('id',f.id);if(error)throw error;if(f.file_path)await sb.storage.from('f24').remove([f.file_path]);render()},true)}});
+ await sezVers(box);
  if(studio()){const c=card(box);c.append(el('h2','Nuova scadenza'));const tl=el('label','Tipo'),tp=el('select');tp.add(new Option('Scadenza con F24','f24'));tp.add(new Option('Promemoria','promemoria'));tl.append(tp);c.append(tl);const t=campo(c,'Titolo'),s=campo(c,'Scadenza','date'),i=campo(c,'Importo \u20ac','number'),n=campo(c,'Descrizione per il cliente','area'),p=campo(c,'Allegato F24 in PDF','file');p.accept='application/pdf';tp.onchange=()=>{const x=tp.value==='promemoria';i.parentNode.hidden=x;p.parentNode.hidden=x};
   btn(c,'Salva scadenza',async()=>{const pm=tp.value==='promemoria',file=pm?null:p.files[0];if(!t.value.trim()||!s.value){avviso('Servono titolo e data.');return}if(!pm&&!file){avviso('Allega il PDF dell\u2019F24.');return}
    const path=file?`${cid}/${Date.now()}-${file.name.replace(/[^\w.-]/g,'_')}`:null;if(file){const up=await sb.storage.from('f24').upload(path,file,{contentType:'application/pdf'});if(up.error)throw up.error}
@@ -186,7 +192,8 @@ async function sezSal(box){
  const tassi=g=>({aliquota_inps:+{sep:par.sep,art:par.art,com:par.com,spc:9.19,spa:33}[g],contributo_fisso:g==='art'?+par.art_fisso:g==='com'?+par.com_fisso:0,minimale:g==='art'||g==='com'?+par.minimale:0});
  const la=el('label','Anno'),sa=el('select');for(let y=2026;y<=2037;y++)sa.add(new Option(y,y));sa.value=anno;sa.onchange=()=>{anno=+sa.value;render()};la.append(sa);box.append(la);
  if(par.anno!==anno)box.append(el('p',`Valori INPS ${anno} non ancora inseriti: stima provvisoria con quelli del ${par.anno}.`,'stato'));
- await sezVers(box);
+ const {data:vv}=await sb.from('versamenti').select('importo').eq('cliente_id',cid).eq('pagato',false).gte('scadenza',`${anno}-01-01`).lte('scadenza',`${anno}-12-31`);
+ if(vv?.length)btn(box,`Saldo e acconti da pagare nel ${anno}: ${eur(vv.reduce((n,x)=>n+Math.round(x.importo*100),0)/100)}. Vedi le scadenze`,async()=>{sez='f24';render();scrollTo(0,0)},true);
  const R=Object.fromEntries(rows.filter(x=>x.anno===anno).map(r=>[r.origine,r]));let modo=me.modo_salvadanaio;
  if(!studio()){const g=el('div');[['cliente','Faccio da me'],['studio','Dati dello studio']].forEach(([k,t])=>{const b=el('button',((modo==='studio')===(k==='studio')?'\u2713 ':'')+t,'sec');b.onclick=async()=>{const {error}=await sb.rpc('imposta_modo',{m:k==='studio'?'studio':'mio'});if(error){errore(error);return}me.modo_salvadanaio=k==='studio'?'studio':'mio';render()};g.append(b)});box.append(g)}
  const usaStudio=studio()||modo==='studio',orig=usaStudio?'studio':'cliente',lock=!studio()&&usaStudio;
