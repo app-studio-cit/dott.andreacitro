@@ -41,7 +41,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 const azzera=async()=>{if(document.hidden)return;navigator.clearAppBadge?.().catch(()=>{});const g=await navigator.serviceWorker?.getRegistration();(await g?.getNotifications())?.forEach(n=>n.close())};
 document.addEventListener('visibilitychange',azzera);azzera();
 // ---- privacy
-const CITTA='Cisterna di Latina (LT)',PIVA=''; // da compilare
+const CITTA='Cisterna di Latina (LT)',PIVA='03323980593'; // da compilare
 const PRIVACY=[
 ['Titolare del trattamento',`Dott. Andrea Citro, Via A. Ciotti n. 9${CITTA?', '+CITTA:''}${PIVA?'. Partita IVA '+PIVA:''}. Email: dott.andreacitro@gmail.com.`],
 ['Quali dati trattiamo','Nome ed email, scadenze, F24 e relativi documenti, stato e data dei pagamenti, fatturato, incassi, contributi e dati fiscali, costi inseriti, messaggi, dati tecnici di accesso e, se attivi le notifiche, l\u2019identificativo del tuo dispositivo.'],
