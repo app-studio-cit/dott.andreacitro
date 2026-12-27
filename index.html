@@ -31,7 +31,7 @@ const TITOLI={f24:'Scadenze',sal:'Salvadanaio',info:'Richieste',nota:'Comunicazi
 const VAPID='BGSEnNMZY2KolGxdLa2LqbQZQiIeXzj8NrhIiOo4hULO2TRS5T5kbmwO3l1c-1MOca3yJm6AwaUuEJqnTX3CNZw';
 let anno=Math.min(2037,Math.max(2026,new Date().getFullYear()));
 let rid=0,avviando=false;
-let me=null,cid=null,sez=null,clienti=[],recupero=false;
+let me=null,cid=null,sez=null,clienti=[],recupero=location.hash.includes('type=recovery');
 const studio=()=>me?.ruolo==='studio';
 const campo=(p,t,tipo='text',v='')=>{const l=el('label',t);const i=el(tipo==='area'?'textarea':'input');if(tipo!=='area')i.type=tipo;if(tipo==='number'){i.min=0;i.step='any';i.inputMode='decimal'}i.value=v;l.append(i);p.append(l);return i};
 const btn=(p,t,fn,sec)=>{const b=el('button',t,sec?'sec':'');b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){errore(e)}b.disabled=false};p.append(b);return b};
