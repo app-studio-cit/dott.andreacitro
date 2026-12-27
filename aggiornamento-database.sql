@@ -41,3 +41,5 @@ revoke execute on function public.conferma_incasso(int, int, numeric) from publi
 grant execute on function public.conferma_incasso(int, int, numeric) to authenticated;
 
 alter table public.salvadanaio add column if not exists riduzione numeric not null default 0;
+alter table public.salvadanaio add column if not exists seconda boolean;
+alter table public.f24 add column if not exists tipo text;

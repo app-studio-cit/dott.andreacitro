@@ -11,7 +11,7 @@ button{background:var(--acc);color:#fff;border:0;cursor:pointer}button.sec{backg
 .m-f24{background:#d5ece4}.m-sal{background:#fbe8b8}.m-info{background:#dbe6fb}.m-nota{background:#f8dcd6}
 .riga{display:flex;gap:14px;align-items:center}.giorno{background:var(--acc);color:#fff;border-radius:12px;padding:8px;min-width:84px;text-align:center}.giorno b{display:block;font-size:1.8rem}
 .stato{background:#fbe8b8;color:#5c4300;border-radius:99px;padding:2px 10px;font-size:.85rem}.stato.ok{background:#d5ece4;color:#123c35}
-.salva{background:#fbe8b8;color:#3d2e00;border-radius:14px;padding:16px;font-weight:700;margin-top:10px}progress{width:100%;accent-color:#d9a21b;margin-top:10px}
+.salva{white-space:pre-line;background:#fbe8b8;color:#3d2e00;border-radius:14px;padding:16px;font-weight:700;margin-top:10px}progress{width:100%;accent-color:#d9a21b;margin-top:10px}
 .toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:488px;margin:auto;background:#14251f;color:#fff;padding:12px;border-radius:10px;z-index:9}
 .log{text-align:center;margin-top:24px}.log img{width:110px;padding:12px;background:#fff;border-radius:28px;box-shadow:0 8px 28px #1633c433}
 .motto{font-family:Georgia,serif;font-size:1.15rem;color:#475569;margin:14px 0}.motto b{display:block;color:var(--acc)}.msg{margin:6px 0;white-space:pre-wrap}.me{color:var(--acc)}.contatto{display:block;text-align:center;padding:10px;margin-top:8px;border-radius:8px;background:var(--acc);color:#fff;text-decoration:none}
@@ -92,17 +92,17 @@ async function sezF24(box){
  if(!fs.length)box.append(el('p','Nessuna scadenza caricata.'));
  fs.forEach(f=>{const c=card(box),r=el('div','','riga'),g=el('div','','giorno'),x=el('div');
   g.append(el('b',f.scadenza.slice(8)),el('small',MESI[+f.scadenza.slice(5,7)-1]+' '+f.scadenza.slice(0,4)));
-  const prom=!f.file_path&&f.importo==null,fatto=prom?'Fatto':'Pagato';x.append(el('b',f.titolo),el('div',f.importo==null?(prom?'Promemoria':''):eur(f.importo)),el('span',f.pagato?'\u2713 '+fatto+(f.data_pagamento?' il '+data(f.data_pagamento):''):prom?'Da fare':'Da pagare','stato'+(f.pagato?' ok':'')));r.append(g,x);c.append(r);
+  const prom=f.tipo?f.tipo==='promemoria':!f.file_path&&f.importo==null,fatto=prom?'Fatto':'Pagato';x.append(el('b',f.titolo),el('div',f.importo==null?(prom?'Promemoria':''):eur(f.importo)),el('span',prom?(f.pagato?'\u2713 Letto'+(f.data_pagamento?' il '+data(f.data_pagamento):''):'Da leggere'):(f.pagato?'\u2713 Pagato'+(f.data_pagamento?' il '+data(f.data_pagamento):''):'Da pagare'),'stato'+(f.pagato?' ok':'')));r.append(g,x);c.append(r);
   if(f.note)c.append(el('p',f.note));
   if(f.file_path)btn(c,'Apri PDF',async()=>{const w=window.open('','_blank');const {data:u,error}=await sb.storage.from('f24').createSignedUrl(f.file_path,300);if(error||!u){w?.close();throw error}if(w)w.location=u.signedUrl;else location.href=u.signedUrl},true);
-  let dp=null;const oggi=new Date().toLocaleDateString('sv-SE');if(!f.pagato){dp=campo(c,prom?'Completato il':'Data di pagamento','date',oggi);dp.max=oggi}
-  btn(c,f.pagato?(prom?'Riapri':'Segna da pagare'):(prom?'Segna come fatto':'Segna come pagato'),async()=>{if(!f.pagato&&!dp.value){avviso('Indica la data.');return}const {error}=await sb.rpc('segna_pagato',{p_id:f.id,p_pagato:!f.pagato,p_data:f.pagato?null:dp.value});if(error)throw error;render()},f.pagato);
+  if(prom){if(!studio()&&!f.pagato)btn(c,'\u2713 Ho letto, grazie',async()=>{const {error}=await sb.rpc('segna_pagato',{p_id:f.id,p_pagato:true,p_data:null});if(error)throw error;avviso('Grazie, lo studio vedr\u00e0 che hai letto.');render()})}else{let dp=null;const oggi=new Date().toLocaleDateString('sv-SE');if(!f.pagato){dp=campo(c,prom?'Completato il':'Data di pagamento','date',oggi);dp.max=oggi}
+  btn(c,f.pagato?(prom?'Riapri':'Segna da pagare'):(prom?'Segna come fatto':'Segna come pagato'),async()=>{if(!f.pagato&&!dp.value){avviso('Indica la data.');return}const {error}=await sb.rpc('segna_pagato',{p_id:f.id,p_pagato:!f.pagato,p_data:f.pagato?null:dp.value});if(error)throw error;render()},f.pagato)}
   if(studio()){
    btn(c,'Elimina',async()=>{if(!confirm('Eliminare questa scadenza?'))return;const {error}=await sb.from('f24').delete().eq('id',f.id);if(error)throw error;if(f.file_path)await sb.storage.from('f24').remove([f.file_path]);render()},true)}});
- if(studio()){const c=card(box);c.append(el('h2','Nuova scadenza'));const t=campo(c,'Titolo'),s=campo(c,'Scadenza','date'),i=campo(c,'Importo \u20ac','number'),n=campo(c,'Descrizione per il cliente','area'),p=campo(c,'Allegato F24 in PDF (facoltativo: senza, \u00e8 un promemoria)','file');p.accept='application/pdf';
-  btn(c,'Salva scadenza',async()=>{const file=p.files[0];if(!t.value.trim()||!s.value){avviso('Servono titolo e data.');return}
+ if(studio()){const c=card(box);c.append(el('h2','Nuova scadenza'));const tl=el('label','Tipo'),tp=el('select');tp.add(new Option('Scadenza con F24','f24'));tp.add(new Option('Promemoria','promemoria'));tl.append(tp);c.append(tl);const t=campo(c,'Titolo'),s=campo(c,'Scadenza','date'),i=campo(c,'Importo \u20ac','number'),n=campo(c,'Descrizione per il cliente','area'),p=campo(c,'Allegato F24 in PDF','file');p.accept='application/pdf';tp.onchange=()=>{const x=tp.value==='promemoria';i.parentNode.hidden=x;p.parentNode.hidden=x};
+  btn(c,'Salva scadenza',async()=>{const pm=tp.value==='promemoria',file=pm?null:p.files[0];if(!t.value.trim()||!s.value){avviso('Servono titolo e data.');return}if(!pm&&!file){avviso('Allega il PDF dell\u2019F24.');return}
    const path=file?`${cid}/${Date.now()}-${file.name.replace(/[^\w.-]/g,'_')}`:null;if(file){const up=await sb.storage.from('f24').upload(path,file,{contentType:'application/pdf'});if(up.error)throw up.error}
-   const {data:nuovo,error}=await sb.from('f24').insert({cliente_id:cid,titolo:t.value.trim(),scadenza:s.value,importo:i.value===''?null:+i.value,note:n.value.trim(),file_path:path}).select('id').single();
+   const {data:nuovo,error}=await sb.from('f24').insert({cliente_id:cid,titolo:t.value.trim(),scadenza:s.value,importo:pm||i.value===''?null:+i.value,tipo:tp.value,note:n.value.trim(),file_path:path}).select('id').single();
    if(error){if(path)await sb.storage.from('f24').remove([path]);throw error}
    sb.functions.invoke('invia-promemoria',{body:{nuovo:nuovo.id}}).then(r=>{if(r.error)avviso('Scadenza salvata, ma la notifica non \u00e8 partita.')});avviso('Scadenza salvata.');render()})}}
 
@@ -136,10 +136,11 @@ async function sezSal(box){
  if(!studio()){const g=el('div');[['cliente','Faccio da me'],['studio','Dati dello studio']].forEach(([k,t])=>{const b=el('button',((modo==='studio')===(k==='studio')?'\u2713 ':'')+t,'sec');b.onclick=async()=>{const {error}=await sb.rpc('imposta_modo',{m:k==='studio'?'studio':'mio'});if(error){errore(error);return}me.modo_salvadanaio=k==='studio'?'studio':'mio';render()};g.append(b)});box.append(g)}
  const usaStudio=studio()||modo==='studio',orig=usaStudio?'studio':'cliente',lock=!studio()&&usaStudio;
  const st=rows.filter(x=>x.origine==='studio'),prof=R.studio||st.filter(x=>x.anno<anno).pop()||st[0];
- const fissi=prof?{coeff1:prof.coeff1,coeff2:prof.coeff2,...pickParams(prof)}:{};
+ const fissi=prof?{seconda:prof.seconda,coeff1:prof.coeff1,coeff2:prof.coeff2,...pickParams(prof)}:{};
  const P=prof||DEF,v={...DEF,...(usaStudio?(R.studio||fissi):{...(R.cliente||{}),...pickParams(P)})};
  if(usaStudio&&!studio()&&!R.studio)box.append(el('p','Lo studio non ha ancora preparato i tuoi dati.'));
  Object.assign(v,tassi(v.gestione));
+ const due=!!((R.studio||prof)?.seconda??+R.studio?.incassi2>0);
  const c=card(box),out=el('div','','salva'),bar=el('progress'),netto=el('div','','salva');bar.max=85000;c.append(out,bar,netto);const F={};
  const num=(k,t)=>{F[k]=campo(c,t,'number',v[k]);F[k].disabled=lock;F[k].oninput=calc};
  const S=R.studio,al=usaStudio&&S?.aggiornato_al;let dal=null;
@@ -150,29 +151,36 @@ async function sezSal(box){
  if(studio()){const l=el('label','Riduzione contributiva (artigiani e commercianti)'),q=el('select');[['Nessuna',0],['35% forfettari',35],['50% nuovi iscritti 2025',50]].forEach(([t,x])=>q.add(new Option(t,x)));q.value=+v.riduzione||0;l.append(q);c.append(l);F.riduzione=q;q.onchange=()=>calc()}
  if(prof&&(studio()||lock)){const w=el('div');w.hidden=true;['coeff1','coeff2','aliquota_imposta','gestione','riduzione'].forEach(k=>F[k]&&w.append(F[k].parentNode));
   const G={sep:'Gestione separata',art:'Artigiani',com:'Commercianti',spc:'Spettacolo, versa il committente',spa:'Spettacolo, versa l\u2019artista'};
-  c.append(el('p',`Profilo fiscale: ${G[v.gestione]}, imposta ${v.aliquota_imposta}%, coefficienti ${v.coeff1}% e ${v.coeff2}%`+(+v.riduzione?`, riduzione ${+v.riduzione}%`:'')+'.'));
+  c.append(el('p',`Profilo fiscale: ${G[v.gestione]}, imposta ${v.aliquota_imposta}%, coefficiente ${v.coeff1}%`+(due?` e ${v.coeff2}%`:'')+(+v.riduzione?`, riduzione ${+v.riduzione}%`:'')+'.'));
   if(studio()){const b=el('button','Modifica profilo fiscale','sec');b.onclick=()=>{w.hidden=!w.hidden};c.append(b)}c.append(w)}
+ let sec=null;if(studio()){const l=el('label','Seconda attivit\u00e0'),q=el('select');q.add(new Option('No','0'));q.add(new Option('S\u00ec','1'));q.value=due?'1':'0';l.append(q);c.insertBefore(l,F.incassi1.parentNode);sec=q}
+ const mostra=()=>{const on=sec?sec.value==='1':due;['incassi2','coeff2'].forEach(k=>F[k].parentNode.hidden=!on);if(!on)F.incassi1.parentNode.firstChild.textContent='Fatturato (\u20ac)';else F.incassi1.parentNode.firstChild.textContent='Fatturato, prima attivit\u00e0 (\u20ac)';return on};
+ if(sec)sec.onchange=()=>calc();
  const spese=(costi||[]).filter(x=>x.data.startsWith(String(anno))).reduce((n,x)=>n+Number(x.importo),0);
- if(studio()&&S&&[S.confermato1,S.confermato2].some(x=>x!=null))c.append(el('p',`Il cliente dichiara incassato: ${[1,2].map(n=>S['confermato'+n]==null?'non indicato':eur(S['confermato'+n])).join(' / ')} (prima / seconda attivit\u00e0).`,'msg me'));
- if(!studio()&&S&&(+S.incassi1>0||+S.incassi2>0)){const k=card(box);k.append(el('h2','Quanto hai incassato?'));[1,2].forEach(n=>{const t=+S['incassi'+n];if(!(t>0))return;const q=S['confermato'+n];
+ if(studio()&&S&&[S.confermato1,S.confermato2].some(x=>x!=null))c.append(el('p',`Il cliente dichiara incassato: ${(due?[1,2]:[1]).map(n=>S['confermato'+n]==null?'non indicato':eur(S['confermato'+n])).join(' / ')} .`,'msg me'));
+ if(!studio()&&S&&(+S.incassi1>0||+S.incassi2>0)){const k=card(box);k.append(el('h2','Quanto hai incassato?'));(due?[1,2]:[1]).forEach(n=>{const t=+S['incassi'+n];if(!(t>0))return;const q=S['confermato'+n];
   const salva=async x=>{const {error}=await sb.rpc('conferma_incasso',{p_anno:anno,p_n:n,p_importo:x});if(error)throw error;avviso('Incasso salvato.');render()};
-  k.append(el('p',`Attivit\u00e0 ${n}: fatturato ${eur(t)}. `+(q==null?'Da confermare.':'Incassato '+eur(q)+'.')));
+  k.append(el('p',`${due?'Attivit\u00e0 '+n+': f':'F'}atturato ${eur(t)}. `+(q==null?'Da confermare.':'Incassato '+eur(q)+'.')));
   btn(k,'Tutto incassato',()=>salva(t));const w=el('div');w.hidden=true;btn(k,'Incassato in parte',async()=>{w.hidden=false},true);k.append(w);
   const i=campo(w,'Quanto hai incassato (\u20ac)','number',q??'');btn(w,'Conferma importo',async()=>{if(i.value===''||+i.value<0||+i.value>t){avviso('Indica un importo tra zero e il fatturato.');return}await salva(+i.value)})})}
  function val(k){const e=F[k];return e?(k==='gestione'?e.value:Math.max(0,+e.value||0)):v[k]}
  function calc(){const a={};Object.keys(DEF).forEach(k=>a[k]=val(k));
   Object.assign(a,tassi(a.gestione));
+  const on=mostra();
   if(usaStudio&&S){a.incassi1=+(S.confermato1??a.incassi1);a.incassi2=+(S.confermato2??a.incassi2)}
+  if(!on)a.incassi2=0;
   const art=a.gestione==='art'||a.gestione==='com',k=art?1-a.riduzione/100:1;
   const red=a.incassi1*a.coeff1/100+a.incassi2*a.coeff2/100,inc=a.incassi1+a.incassi2,base=Math.min(inc,+par.massimale),
    tratt=a.gestione==='spc'?base*a.aliquota_inps/100:0,
    inps=a.gestione==='art'||a.gestione==='com'?a.contributo_fisso+Math.max(0,Math.min(red,+par.massimale)-a.minimale)*a.aliquota_inps/100+Math.max(0,Math.min(red,+par.massimale)-par.soglia)/100:a.gestione==='spa'?base*a.aliquota_inps/100:a.gestione==='spc'?0:Math.min(red,+par.massimale)*a.aliquota_inps/100,
    inpsR=art&&a.riduzione?Math.max(0,inps-7.44)*k+7.44:inps,
    imp=Math.max(0,red-a.contributi_pagati-tratt)*a.aliquota_imposta/100,res=Math.max(0,inpsR-a.contributi_pagati);
-  out.textContent=`Da accantonare: ${eur(imp+res)} (imposta ${eur(imp)}, INPS ${eur(res)}). `+(tratt?`Trattenute spettacolo stimate: ${eur(tratt)}. `:'')+(inc>85000?'Soglia di 85.000 \u20ac superata: contatta lo studio.':`Margine sulla soglia: ${eur(85000-inc)}`);bar.value=Math.min(inc,85000);
+  const conf=usaStudio&&S?[S.confermato1,on?S.confermato2:null]:[],chi=studio()?'dal cliente':'da te',dich=conf.some(x=>x!=null),manca=on&&dich&&[1,2].some(n=>+S['incassi'+n]>0&&S['confermato'+n]==null);
+  const base_txt=!usaStudio||!S?`Calcolo su ${eur(inc)} inseriti.`:!dich?`Calcolo sull\u2019intero fatturato di ${eur(inc)}: incasso non ancora confermato.`:manca?`Calcolo su ${eur(inc)}: un\u2019attivit\u00e0 \u00e8 confermata ${chi}, per l\u2019altra si considera il fatturato.`:`Si tiene conto di ${eur(inc)} effettivamente incassati, come dichiarato ${chi}.`;
+  out.textContent=`Da mettere da parte: ${eur(imp+res)}\n${base_txt}\nImposta: ${eur(imp)}\nINPS: ${eur(res)}`+(tratt?`\nTrattenute spettacolo stimate: ${eur(tratt)}`:'')+(inc>85000?'\nSoglia di 85.000 \u20ac superata: contatta lo studio.':`\nMargine sulla soglia di 85.000 \u20ac: ${eur(85000-inc)}`);bar.value=Math.min(inc,85000);
   netto.textContent=`Netto in tasca stimato: ${eur(inc-imp-tratt-Math.max(inpsR,a.contributi_pagati)-spese)} (tolti imposta, INPS e costi ${anno}: ${eur(spese)})`}
  calc();
- if(!lock)btn(c,studio()?'Salva dati del cliente':'Salva',async()=>{const row={cliente_id:cid,origine:orig,anno,aggiornato_il:new Date().toISOString()};Object.keys(DEF).forEach(k=>row[k]=val(k));Object.assign(row,tassi(row.gestione));
+ if(!lock)btn(c,studio()?'Salva dati del cliente':'Salva',async()=>{const row={cliente_id:cid,origine:orig,anno,seconda:sec?sec.value==='1':due,aggiornato_il:new Date().toISOString()};Object.keys(DEF).forEach(k=>row[k]=val(k));Object.assign(row,tassi(row.gestione));if(!row.seconda)row.incassi2=0;
   if(studio()){row.aggiornato_al=dal.value||null;[1,2].forEach(n=>{if(!S||+S['incassi'+n]!==row['incassi'+n])row['confermato'+n]=null})}
   const {error}=await sb.from('salvadanaio').upsert(row,{onConflict:'cliente_id,origine,anno'});if(error)throw error;avviso('Salvato.')});
  c.append(el('small','Stima indicativa: non considera acconti, crediti, riduzioni o massimali. Confermare con lo studio.'));
