@@ -24,6 +24,7 @@ body.largo main{max-width:1120px}.testa{display:flex;gap:10px;align-items:center
 .grande{font:700 clamp(2.4rem,7vw,4.2rem) Georgia,serif;color:var(--acc)}.fette{display:flex;height:36px;gap:3px;margin-top:14px}.fette i{flex-basis:0}.legenda{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}.legenda span{border-left:12px solid;padding-left:6px}
 dl{display:grid;grid-template-columns:1fr auto;margin:18px 0}dt,dd{margin:0;padding:9px 0;border-bottom:1px solid #e2e8f0}dd{text-align:right;font-weight:700;padding-left:12px}
 @media(max-width:799px){.plancia{grid-template-columns:1fr}aside{border:0;padding:0}aside>div{max-height:45vh;overflow:auto}}
+.nome{display:flex;align-items:center;gap:10px}.nome h2{margin:0}.nome .matita{width:44px;height:44px;margin:0;padding:10px;flex:none}
 </style></head><body><main id="app"></main>
 <script type="module">
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/+esm';
@@ -243,7 +244,7 @@ function calcola(a,par,P24){
    rate=(x,uno)=>x&&uno?`unica rata a novembre ${eur(x)}`:`giugno ${eur(x/2)}, novembre ${eur(x/2)}`;
  return {tratt,inpsR,gia,imp,res,saldo,credito,conAcc,accImp,accInps,rate,inc}}
 // ---- cruscotto studio
-let vista=null,scelto=null,cerca='';
+let vista=null,scelto=null,cerca='',modifica=false;
 async function tutte(t,...chiavi){const out=[];for(;;){let q=sb.from(t).select('*');chiavi.forEach(k=>q=q.order(k));const {data:d,error}=await q.range(out.length,out.length+499);if(error)throw error;if(!d.length)return out;out.push(...d)}}
 function analizza(cl,D){
  const mie=t=>D[t].filter(x=>x.cliente_id===cl.id),y=String(anno),nell=d=>String(d||'').startsWith(y),oggi=new Date().toLocaleDateString('sv-SE'),fra=new Date(Date.now()+15*864e5).toLocaleDateString('sv-SE');
@@ -282,7 +283,9 @@ async function cruscotto(root){
    const urg=C.filter(c=>c.note.length);if(!urg.length)dett.append(el('p','Nessuna segnalazione.'));
    urg.forEach(c=>c.note.forEach(n=>{const b=el('button','','segnale '+n[0]);b.append(el('b',c.nome),el('span',n[1]));b.onclick=()=>apri(c.id,n[2]);dett.append(b)}));return}
   const nd='non disponibile',v=n=>n==null?nd:eur(n),e=x.e;
-  dett.append(el('h2',x.nome),el('div',v(x.inc),'grande'),el('small',`Incassato nel ${anno}`+(x.inc==null?'':x.inc>85000?', soglia superata':`, mancano ${eur(85000-x.inc)} alla soglia`)));
+  const nome=el('div','','nome'),mod=el('button','','sec matita');mod.title='Modifica dati fiscali';mod.setAttribute('aria-label','Modifica dati fiscali di '+x.nome);mod.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg>';
+  mod.onclick=async()=>{modifica=true;cid=x.id;sez='sal';vista=null;await render();document.getElementById('profilo')?.scrollIntoView()};nome.append(el('h2',x.nome),mod);
+  dett.append(nome,el('div',v(x.inc),'grande'),el('small',`Incassato nel ${anno}`+(x.inc==null?'':x.inc>85000?', soglia superata':`, mancano ${eur(85000-x.inc)} alla soglia`)));
   if(e&&e.inc>0){const barra=el('div','','fette'),leg=el('div','','legenda');[['Imposta',e.imp,'#1633c4'],['INPS',Math.max(e.inpsR,e.gia)+e.tratt,'#7c8cf0'],['Costi',x.spese,'#e0a526'],['Netto',Math.max(0,e.netto),'#1f8a70']].forEach(([t,n,col])=>{const f=el('i');f.style.flexGrow=Math.max(0,n);f.style.background=col;barra.append(f);const s=el('span',`${t} ${eur(n)}`);s.style.borderColor=col;leg.append(s)});dett.append(barra,leg)}
   const dl=el('dl');[['Rispetto alla stessa data del '+(anno-1),x.prima==null?nd:`${x.inc>=x.prima?'+':''}${Math.round((x.inc-x.prima)/x.prima*100)}% (prima ${eur(x.prima)}, solo fatture)`],['Imposta e INPS stimate',v(e&&e.imp+e.inpsR)],['Gi\u00e0 pagato',v(e&&e.pagato)],['Ancora da saldare',v(e&&e.saldo+e.res)],[`Acconti ${anno+1} stimati`,v(e&&e.accImp+e.accInps)],['Netto stimato',v(e&&e.netto)],['Prossima scadenza',x.prox?data(x.prox.scadenza):'nessuna'],['Dati aggiornati al',x.agg?data(x.agg.slice(0,10)):nd]].forEach(([t,n])=>dl.append(el('dt',t),el('dd',n)));dett.append(dl);
   x.note.forEach(n=>dett.append(el('p',n[1],'segnale '+n[0])));
@@ -312,7 +315,7 @@ async function sezSal(box){
  const auto=daFic&&!usaStudio;if(auto){v.incassi1=Math.max(0,fic.tot[0]);v.incassi2=Math.max(0,fic.tot[1])}
  Object.assign(v,tassi(v.gestione));
  const due=!!((R.studio||prof)?.seconda??+R.studio?.incassi2>0);
- const c=card(box),out=el('div','','salva'),bar=el('progress'),netto=el('div','','salva');bar.max=85000;const nota=el('p','Stima prudenziale e indicativa, non definitiva: si basa sui dati inseriti e sugli F24 segnati come pagati. Gli importi effettivamente dovuti sono quelli degli F24 predisposti dallo studio.','stato');c.append(out,bar,netto,nota);
+ const c=card(box);c.id='profilo';const out=el('div','','salva'),bar=el('progress'),netto=el('div','','salva');bar.max=85000;const nota=el('p','Stima prudenziale e indicativa, non definitiva: si basa sui dati inseriti e sugli F24 segnati come pagati. Gli importi effettivamente dovuti sono quelli degli F24 predisposti dallo studio.','stato');c.append(out,bar,netto,nota);
  if(mio&&!prof)c.append(el('p','Lo studio deve ancora configurare la tua posizione: per ora la stima usa valori standard.'));const F={};
  const num=(k,t)=>{F[k]=campo(c,t,'number',v[k]);F[k].disabled=lock||(auto&&k.startsWith('incassi'));F[k].oninput=calc};
  const S=daFic?undefined:R.studio,al=usaStudio&&S?.aggiornato_al;let dal=null;
@@ -323,7 +326,7 @@ async function sezSal(box){
  if(studio()){const l=el('label','Imposta sostitutiva'),s=el('select');s.add(new Option('15%',15));s.add(new Option('5%',5));s.value=v.aliquota_imposta;l.append(s);c.append(l);F.aliquota_imposta=s;s.onchange=calc;
   const l2=el('label','Gestione INPS'),g=el('select');g.add(new Option('Separata','sep'));g.add(new Option('Artigiani','art'));g.add(new Option('Commercianti','com'));g.add(new Option('Spettacolo (ex ENPALS), versa il committente','spc'));g.add(new Option('Spettacolo (ex ENPALS), versa l\u2019artista','spa'));g.value=v.gestione;l2.append(g);c.append(l2);F.gestione=g;g.onchange=calc}
  if(studio()){const l=el('label','Riduzione contributiva (artigiani e commercianti)'),q=el('select');[['Nessuna',0],['35% forfettari',35],['50% nuovi iscritti 2025',50]].forEach(([t,x])=>q.add(new Option(t,x)));q.value=+v.riduzione||0;l.append(q);c.append(l);F.riduzione=q;q.onchange=()=>calc()}
- if(prof&&(studio()||lock)){const w=el('div');w.hidden=true;['coeff1','coeff2','aliquota_imposta','gestione','riduzione'].forEach(k=>F[k]&&w.append(F[k].parentNode));
+ if(prof&&(studio()||lock)){const w=el('div');w.hidden=!(studio()&&modifica);['coeff1','coeff2','aliquota_imposta','gestione','riduzione'].forEach(k=>F[k]&&w.append(F[k].parentNode));
   const G={sep:'Gestione separata',art:'Artigiani',com:'Commercianti',spc:'Spettacolo, versa il committente',spa:'Spettacolo, versa l\u2019artista'};
   c.append(el('p',`Profilo fiscale: ${G[v.gestione]}, imposta ${v.aliquota_imposta}%, coefficiente ${v.coeff1}%`+(due?` e ${v.coeff2}%`:'')+(+v.riduzione?`, riduzione ${+v.riduzione}%`:'')+'.'));
   if(studio()){const b=el('button','Modifica profilo fiscale','sec');b.onclick=()=>{w.hidden=!w.hidden};c.append(b)}c.append(w)}
@@ -356,7 +359,7 @@ async function sezSal(box){
    P24.senza?`\nF24 pagati senza ripartizione, non conteggiati: ${P24.senza}. Chiedi allo studio di completarli.`:'',
    tratt?`Trattenute spettacolo stimate: ${eur(tratt)}`:'',inc>85000?'Soglia di 85.000 \u20ac superata: contatta lo studio.':`\nMargine sulla soglia di 85.000 \u20ac: ${eur(85000-inc)}`].filter(Boolean).join('\n');bar.value=Math.min(inc,85000);
   netto.textContent=`Netto in tasca stimato: ${eur(inc-imp-tratt-Math.max(inpsR,gia)-spese)} (tolti imposta, INPS e costi ${anno}: ${eur(spese)})`}
- calc();
+ calc();modifica=false;
  if(!lock)btn(c,studio()?(daFic?'Salva profilo fiscale':'Salva dati del cliente'):'Salva',async()=>{const row={cliente_id:cid,origine:orig,anno,seconda:sec?sec.value==='1':due,aggiornato_il:new Date().toISOString()};Object.keys(DEF).forEach(k=>row[k]=val(k));Object.assign(row,tassi(row.gestione));if(!row.seconda)row.incassi2=0;
   if(daFic){if(studio())['incassi1','incassi2','contributi_pagati'].forEach(k=>delete row[k]);else{row.corrispettivi1=val('corrispettivi1');row.corrispettivi2=row.seconda?val('corrispettivi2'):0}}
   if(studio()&&!daFic){row.aggiornato_al=dal.value||null;[1,2].forEach(n=>{if(!S||+S['incassi'+n]!==row['incassi'+n])row['confermato'+n]=null})}
