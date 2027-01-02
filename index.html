@@ -83,7 +83,7 @@ const PRIVACY=[
 ['Titolare del trattamento',`Dott. Andrea Citro, Via A. Ciotti n. 9${CITTA?', '+CITTA:''}${PIVA?'. Partita IVA '+PIVA:''}. Email: dott.andreacitro@gmail.com.`],
 ['Quali dati trattiamo','Nome ed email, scadenze, F24 e relativi documenti, stato e data dei pagamenti, fatturato, incassi, contributi e dati fiscali, costi inseriti, messaggi, dati tecnici di accesso e, se attivi le notifiche, l\u2019identificativo del tuo dispositivo.'],
 ['Perch\u00e9 e su quale base','Per svolgere l\u2019incarico professionale (art. 6.1.b GDPR) e adempiere agli obblighi di legge (art. 6.1.c). Le notifiche sono inviate solo se le attivi (art. 6.1.a): puoi disattivarle dalle impostazioni del dispositivo.'],
-['Chi pu\u00f2 trattarli','Il titolare e i fornitori tecnici necessari: Supabase (database, documenti, accessi), GitHub (pubblicazione dell\u2019app), jsDelivr (librerie software), Google (email) e i servizi di notifica di Google o Apple. Se scrivi su WhatsApp si applica anche l\u2019informativa di WhatsApp. I dati non sono venduti n\u00e9 usati per pubblicit\u00e0.'],
+['Chi pu\u00f2 trattarli','Il titolare e i fornitori tecnici necessari: Supabase (database, documenti, accessi), GitHub (pubblicazione dell\u2019app), jsDelivr (librerie software), Google (email), TeamSystem (Fatture in Cloud, solo se colleghi il tuo account) e i servizi di notifica di Google o Apple. Se scrivi su WhatsApp si applica anche l\u2019informativa di WhatsApp. I dati non sono venduti n\u00e9 usati per pubblicit\u00e0.'],
 ['Trasferimenti fuori dall\u2019UE','Alcuni fornitori possono trattare dati fuori dallo Spazio Economico Europeo, con le garanzie previste dagli artt. 44 e seguenti del GDPR, come decisioni di adeguatezza o clausole contrattuali standard.'],
 ['Per quanto tempo','Per la durata dell\u2019incarico e poi per il tempo richiesto dagli obblighi di legge, di regola fino a 10 anni per documenti e dati contabili.'],
 ['Se non fornisci i dati','I dati necessari all\u2019incarico servono per usare l\u2019area clienti; le notifiche sono facoltative.'],
@@ -106,7 +106,7 @@ async function avvia(){if(avviando)return;avviando=true;try{await avvia2()}final
 async function avvia2(){
  const {data:{user}}=await sb.auth.getUser();if(!user){login();return}
  const {data:pr,error}=await sb.from('profiles').select('*').eq('id',user.id).single();if(error||!pr){errore(error,'profilo');login();return}
- me=pr;if(!studio()&&!user.user_metadata?.pw_cambiata){nuovaPw();return}if(studio()){const {data:cl}=await sb.from('profiles').select('id,nome,email').eq('ruolo','cliente').order('nome');clienti=cl||[];cid=clienti[0]?.id||null}else cid=me.id;
+ me=pr;const esito=new URLSearchParams(location.search).get('fic');if(esito){avviso(esito==='ok'?'Fatture in Cloud collegato.':'Collegamento non riuscito: riprova.');history.replaceState(null,'',location.pathname)}if(!studio()&&!user.user_metadata?.pw_cambiata){nuovaPw();return}if(studio()){const {data:cl}=await sb.from('profiles').select('id,nome,email').eq('ruolo','cliente').order('nome');clienti=cl||[];cid=clienti[0]?.id||null}else cid=me.id;
  sez=null;render()}
 sb.auth.onAuthStateChange((ev,s)=>{if(ev==='PASSWORD_RECOVERY'){recupero=true;setTimeout(nuovaPw,0)}else if(ev==='SIGNED_OUT'){me=null;login()}else if((ev==='INITIAL_SESSION'||ev==='SIGNED_IN')&&!recupero){if(s&&!me)setTimeout(avvia,0);else if(!s)login()}});
 
@@ -185,6 +185,32 @@ async function sezNota(box){
   btn(c,'Salva',async()=>{const {error}=await sb.from('profiles').update({nome:n.value.trim(),nota:t.value}).eq('id',cid);if(error)throw error;avviso('Salvato.');clienti=clienti.map(x=>x.id===cid?{...x,nome:n.value.trim()}:x)})}
  else c.append(el('p',p.nota||'Nessuna comunicazione.','msg'))}
 
+// ---- Fatture in Cloud
+const letti=new Set();
+async function ficChiama(azione){const {data:d,error}=await sb.functions.invoke('fic-callback',{body:{azione,cliente_id:cid}});if(error)throw error;return d}
+async function ficDati(){
+ const {data:pr,error}=await sb.from('profiles').select('ha_fic,fic_collegato').eq('id',cid).single();if(error)throw error;
+ const f={...pr,righe:[],tot:[0,0],spese:0,aperte:[]};if(!pr.ha_fic||!pr.fic_collegato)return f;
+ if(!letti.has(cid)){try{await ficChiama('sync');letti.add(cid)}catch(e){errore(e,'fic')}}
+ const r=await sb.from('fic_fatture').select('*').eq('cliente_id',cid).order('data',{ascending:false});if(r.error)throw r.error;f.righe=r.data;
+ const nell=d=>String(d||'').startsWith(String(anno));
+ r.data.forEach(x=>{if(x.verso==='R'){if(nell(x.data))f.spese+=+x.importo;return}
+  const pag=x.pagamenti?.length?x.pagamenti:x.incassata_il?[{importo:x.importo,data:x.incassata_il}]:[];
+  pag.forEach(p=>{if(nell(p.data))f.tot[x.attivita-1]+=+p.importo});if(!pag.length&&x.tipo==='invoice')f.aperte.push(x)});
+ return f}
+function ficCard(box,f,due){
+ if(!f.ha_fic)return;const k=card(box);k.append(el('h2','Fatture in Cloud'));
+ if(!f.fic_collegato){if(studio())k.append(el('p','Il cliente non ha ancora collegato l\u2019account.'));else btn(k,'Collega Fatture in Cloud',async()=>{location.href=(await ficChiama('collega')).url});return}
+ k.append(el('p',`Incassato nel ${anno}: ${eur(f.tot[0]+f.tot[1])}. Fatture ricevute: ${eur(f.spese)}.`));
+ btn(k,'Aggiorna ora',async()=>{await ficChiama('sync');render()},true);
+ if(studio())return;
+ const oggi=new Date().toLocaleDateString('sv-SE');
+ f.righe.filter(x=>x.verso==='E'&&x.tipo==='invoice'&&!x.pagamenti?.length).forEach(x=>{k.append(el('p',`Fattura ${x.numero} del ${data(x.data)}, ${x.controparte}: ${eur(x.importo)}`));
+  const salva=async(a,d)=>{const {error}=await sb.rpc('fic_segna',{p_id:x.fic_id,p_attivita:a,p_data:d});if(error)throw error;render()};
+  if(due)btn(k,`Attivit\u00e0 ${x.attivita} (tocca per cambiare)`,()=>salva(3-x.attivita,x.incassata_il),true);
+  if(x.incassata_il)btn(k,`Incassata il ${data(x.incassata_il)}: annulla`,()=>salva(x.attivita,null),true);
+  else{const i=campo(k,'Data di incasso','date',oggi);i.max=oggi;btn(k,'Segna incassata',async()=>{if(i.value)await salva(x.attivita,i.value)})}});
+ btn(k,'Scollega account',async()=>{if(confirm('Scollegare Fatture in Cloud?')){await ficChiama('scollega');render()}},true)}
 // ---- salvadanaio
 async function pagatiAnno(){
  const [a,b]=await Promise.all(['versamenti','f24'].map(t=>sb.from(t).select('*').eq('cliente_id',cid).eq('pagato',true)));if(a.error||b.error)throw a.error||b.error;
@@ -203,23 +229,26 @@ async function sezSal(box){
  if(par.anno!==anno)box.append(el('p',`Valori INPS ${anno} non ancora inseriti: stima provvisoria con quelli del ${par.anno}.`,'stato'));
  const {data:vv}=await sb.from('versamenti').select('importo').eq('cliente_id',cid).eq('pagato',false).gte('scadenza',`${anno}-01-01`).lte('scadenza',`${anno}-12-31`);
  if(vv?.length)btn(box,`Saldo e acconti da pagare nel ${anno}: ${eur(vv.reduce((n,x)=>n+Math.round(x.importo*100),0)/100)}. Vedi le scadenze`,async()=>{sez='f24';render();scrollTo(0,0)},true);
- const P24=await pagatiAnno();
+ const P24=await pagatiAnno(),fic=await ficDati(),daFic=fic.ha_fic&&fic.fic_collegato;
  const R=Object.fromEntries(rows.filter(x=>x.anno===anno).map(r=>[r.origine,r]));let modo=me.modo_salvadanaio;
- if(!studio()){const g=el('div');[['cliente','Faccio da me'],['studio','Dati dello studio']].forEach(([k,t])=>{const b=el('button',((modo==='studio')===(k==='studio')?'\u2713 ':'')+t,'sec');b.onclick=async()=>{const {error}=await sb.rpc('imposta_modo',{m:k==='studio'?'studio':'mio'});if(error){errore(error);return}me.modo_salvadanaio=k==='studio'?'studio':'mio';render()};g.append(b)});box.append(g)}
- const usaStudio=studio()||modo==='studio',orig=usaStudio?'studio':'cliente',lock=!studio()&&usaStudio;
+ if(!studio()&&!daFic){const g=el('div');[['cliente','Faccio da me'],['studio','Dati dello studio']].forEach(([k,t])=>{const b=el('button',((modo==='studio')===(k==='studio')?'\u2713 ':'')+t,'sec');b.onclick=async()=>{const {error}=await sb.rpc('imposta_modo',{m:k==='studio'?'studio':'mio'});if(error){errore(error);return}me.modo_salvadanaio=k==='studio'?'studio':'mio';render()};g.append(b)});box.append(g)}
+ const usaStudio=!daFic&&(studio()||modo==='studio'),orig=usaStudio||(daFic&&studio())?'studio':'cliente',lock=!studio()&&usaStudio;
  const st=rows.filter(x=>x.origine==='studio'),prof=R.studio||st.filter(x=>x.anno<anno).pop()||st[0];
  const fissi=prof?{seconda:prof.seconda,coeff1:prof.coeff1,coeff2:prof.coeff2,...pickParams(prof)}:{};
  const P=prof||DEF,v={...DEF,...(usaStudio?(R.studio||fissi):{...(R.cliente||{}),...pickParams(P)})};
  if(usaStudio&&!studio()&&!R.studio)box.append(el('p','Lo studio non ha ancora preparato i tuoi dati.'));
- const mio=!studio()&&!usaStudio;if(mio&&prof){v.coeff1=prof.coeff1;v.coeff2=prof.coeff2}
+ const mio=!studio()&&!usaStudio;if((mio||daFic)&&prof){v.coeff1=prof.coeff1;v.coeff2=prof.coeff2}
+ const auto=daFic&&!usaStudio;if(auto){v.incassi1=Math.max(0,fic.tot[0]);v.incassi2=Math.max(0,fic.tot[1])}
  Object.assign(v,tassi(v.gestione));
  const due=!!((R.studio||prof)?.seconda??+R.studio?.incassi2>0);
  const c=card(box),out=el('div','','salva'),bar=el('progress'),netto=el('div','','salva');bar.max=85000;const nota=el('p','Stima prudenziale e indicativa, non definitiva: si basa sui dati inseriti e sugli F24 segnati come pagati. Gli importi effettivamente dovuti sono quelli degli F24 predisposti dallo studio.','stato');c.append(out,bar,netto,nota);
  if(mio&&!prof)c.append(el('p','Lo studio deve ancora configurare la tua posizione: per ora la stima usa valori standard.'));const F={};
- const num=(k,t)=>{F[k]=campo(c,t,'number',v[k]);F[k].disabled=lock;F[k].oninput=calc};
- const S=R.studio,al=usaStudio&&S?.aggiornato_al;let dal=null;
- if(studio())dal=campo(c,'Importi aggiornati al','date',S?.aggiornato_al||'');else if(al)c.append(el('p','Importi aggiornati al '+data(al)));
+ const num=(k,t)=>{F[k]=campo(c,t,'number',v[k]);F[k].disabled=lock||(auto&&k.startsWith('incassi'));F[k].oninput=calc};
+ const S=daFic?undefined:R.studio,al=usaStudio&&S?.aggiornato_al;let dal=null;
+ if(studio()&&!daFic)dal=campo(c,'Importi aggiornati al','date',S?.aggiornato_al||'');else if(al)c.append(el('p','Importi aggiornati al '+data(al)));
  num('incassi1','Fatturato, prima attivit\u00e0 (\u20ac)');num('coeff1','Coefficiente (%)');num('incassi2','Fatturato, seconda attivit\u00e0 (\u20ac)');num('coeff2','Coefficiente (%)');num('contributi_pagati','Contributi pagati quest\u2019anno (\u20ac)');
+ if(daFic)[1,2].forEach(n=>{const k='corrispettivi'+n;v[k]=R.cliente?.[k]||0;num(k,n===1?'Corrispettivi (\u20ac)':'Corrispettivi, seconda attivit\u00e0 (\u20ac)');F[k].disabled=studio()});
+ if(daFic&&studio())F.contributi_pagati.disabled=true;
  if(studio()){const l=el('label','Imposta sostitutiva'),s=el('select');s.add(new Option('15%',15));s.add(new Option('5%',5));s.value=v.aliquota_imposta;l.append(s);c.append(l);F.aliquota_imposta=s;s.onchange=calc;
   const l2=el('label','Gestione INPS'),g=el('select');g.add(new Option('Separata','sep'));g.add(new Option('Artigiani','art'));g.add(new Option('Commercianti','com'));g.add(new Option('Spettacolo (ex ENPALS), versa il committente','spc'));g.add(new Option('Spettacolo (ex ENPALS), versa l\u2019artista','spa'));g.value=v.gestione;l2.append(g);c.append(l2);F.gestione=g;g.onchange=calc}
  if(studio()){const l=el('label','Riduzione contributiva (artigiani e commercianti)'),q=el('select');[['Nessuna',0],['35% forfettari',35],['50% nuovi iscritti 2025',50]].forEach(([t,x])=>q.add(new Option(t,x)));q.value=+v.riduzione||0;l.append(q);c.append(l);F.riduzione=q;q.onchange=()=>calc()}
@@ -228,9 +257,11 @@ async function sezSal(box){
   c.append(el('p',`Profilo fiscale: ${G[v.gestione]}, imposta ${v.aliquota_imposta}%, coefficiente ${v.coeff1}%`+(due?` e ${v.coeff2}%`:'')+(+v.riduzione?`, riduzione ${+v.riduzione}%`:'')+'.'));
   if(studio()){const b=el('button','Modifica profilo fiscale','sec');b.onclick=()=>{w.hidden=!w.hidden};c.append(b)}c.append(w)}
  let sec=null;if(studio()){const l=el('label','Seconda attivit\u00e0'),q=el('select');q.add(new Option('No','0'));q.add(new Option('S\u00ec','1'));q.value=due?'1':'0';l.append(q);c.insertBefore(l,F.incassi1.parentNode);sec=q}
- const mostra=()=>{const on=sec?sec.value==='1':due;F.incassi2.parentNode.hidden=!on;F.coeff1.parentNode.hidden=mio;F.coeff2.parentNode.hidden=mio||!on;if(!on)F.incassi1.parentNode.firstChild.textContent='Fatturato (\u20ac)';else F.incassi1.parentNode.firstChild.textContent='Fatturato, prima attivit\u00e0 (\u20ac)';return on};
+ const mostra=()=>{const on=sec?sec.value==='1':due;F.incassi2.parentNode.hidden=!on;F.coeff1.parentNode.hidden=mio;F.coeff2.parentNode.hidden=mio||!on;if(F.corrispettivi2)F.corrispettivi2.parentNode.hidden=!on;if(!on)F.incassi1.parentNode.firstChild.textContent='Fatturato (\u20ac)';else F.incassi1.parentNode.firstChild.textContent='Fatturato, prima attivit\u00e0 (\u20ac)';return on};
  if(sec)sec.onchange=()=>calc();
- const spese=(costi||[]).filter(x=>x.data.startsWith(String(anno))).reduce((n,x)=>n+Number(x.importo),0);
+ const spese=(costi||[]).filter(x=>x.data.startsWith(String(anno))).reduce((n,x)=>n+Number(x.importo),0)+fic.spese;
+ ficCard(box,fic,due);
+ if(studio()){const l=el('label','Il cliente usa Fatture in Cloud'),q=el('select');q.add(new Option('No','0'));q.add(new Option('S\u00ec','1'));q.value=fic.ha_fic?'1':'0';l.append(q);c.append(l);q.onchange=async()=>{const {data:u,error}=await sb.from('profiles').update({ha_fic:q.value==='1'}).eq('id',cid).select('id');if(error||!u.length){errore(error);return}render()}}
  if(studio()&&S&&[S.confermato1,S.confermato2].some(x=>x!=null))c.append(el('p',`Il cliente dichiara incassato: ${(due?[1,2]:[1]).map(n=>S['confermato'+n]==null?'non indicato':eur(S['confermato'+n])).join(' / ')} .`,'msg me'));
  if(!studio()&&S&&(+S.incassi1>0||+S.incassi2>0)){const k=card(box);k.append(el('h2','Quanto hai incassato?'));(due?[1,2]:[1]).forEach(n=>{const t=+S['incassi'+n];if(!(t>0))return;const q=S['confermato'+n];
   const salva=async x=>{const {error}=await sb.rpc('conferma_incasso',{p_anno:anno,p_n:n,p_importo:x});if(error)throw error;avviso('Incasso salvato.');render()};
@@ -242,6 +273,7 @@ async function sezSal(box){
   Object.assign(a,tassi(a.gestione));
   const on=mostra();
   if(usaStudio&&S){a.incassi1=+(S.confermato1??a.incassi1);a.incassi2=+(S.confermato2??a.incassi2)}
+  const corr=daFic?val('corrispettivi1')+(on?val('corrispettivi2'):0):0;if(daFic){a.incassi1+=val('corrispettivi1');a.incassi2+=val('corrispettivi2')}
   if(!on)a.incassi2=0;
   const art=a.gestione==='art'||a.gestione==='com',k=art?1-a.riduzione/100:1;
   const red=a.incassi1*a.coeff1/100+a.incassi2*a.coeff2/100,inc=a.incassi1+a.incassi2,base=Math.min(inc,+par.massimale),
@@ -254,7 +286,7 @@ async function sezSal(box){
    conAcc=anno>=new Date().getFullYear()-1,accImp=conAcc&&imp>51.65?imp:0,accInps=!conAcc?0:a.gestione==='sep'?inpsR*.8:art?Math.max(0,inpsR-fisso):0,
    rate=(x,uno)=>x&&uno?`unica rata a novembre ${eur(x)}`:`giugno ${eur(x/2)}, novembre ${eur(x/2)}`;
   const conf=usaStudio&&S?[S.confermato1,on?S.confermato2:null]:[],chi=studio()?'dal cliente':'da te',dich=conf.some(x=>x!=null),manca=on&&dich&&[1,2].some(n=>+S['incassi'+n]>0&&S['confermato'+n]==null);
-  const base_txt=!usaStudio||!S?`Calcolo su ${eur(inc)} inseriti.`:!dich?`Calcolo sull\u2019intero fatturato di ${eur(inc)}: incasso non ancora confermato.`:manca?`Calcolo su ${eur(inc)}: un\u2019attivit\u00e0 \u00e8 confermata ${chi}, per l\u2019altra si considera il fatturato.`:`Si tiene conto di ${eur(inc)} effettivamente incassati, come dichiarato ${chi}.`;
+  const base_txt=daFic?`Calcolo su ${eur(inc)}: fatture incassate ${eur(inc-corr)}, corrispettivi ${eur(corr)}.`:!usaStudio||!S?`Calcolo su ${eur(inc)} inseriti.`:!dich?`Calcolo sull\u2019intero fatturato di ${eur(inc)}: incasso non ancora confermato.`:manca?`Calcolo su ${eur(inc)}: un\u2019attivit\u00e0 \u00e8 confermata ${chi}, per l\u2019altra si considera il fatturato.`:`Si tiene conto di ${eur(inc)} effettivamente incassati, come dichiarato ${chi}.`;
   out.textContent=[`Da mettere da parte: ${eur(saldo+res+accImp+accInps)}`,base_txt,
    `\nSaldo ${anno}`,`Imposta stimata: ${eur(imp)}`,`Acconti imposta gi\u00e0 pagati: ${eur(P24.erario)}`,`Imposta da saldare: ${eur(saldo)}`,credito?`Possibile credito d\u2019imposta: ${eur(credito)}`:'',
    `INPS stimata: ${eur(inpsR)}`,`INPS ${anno} gi\u00e0 pagata: ${eur(gia)}`,`INPS da saldare: ${eur(res)}`,
@@ -263,8 +295,9 @@ async function sezSal(box){
    tratt?`Trattenute spettacolo stimate: ${eur(tratt)}`:'',inc>85000?'Soglia di 85.000 \u20ac superata: contatta lo studio.':`\nMargine sulla soglia di 85.000 \u20ac: ${eur(85000-inc)}`].filter(Boolean).join('\n');bar.value=Math.min(inc,85000);
   netto.textContent=`Netto in tasca stimato: ${eur(inc-imp-tratt-Math.max(inpsR,gia)-spese)} (tolti imposta, INPS e costi ${anno}: ${eur(spese)})`}
  calc();
- if(!lock)btn(c,studio()?'Salva dati del cliente':'Salva',async()=>{const row={cliente_id:cid,origine:orig,anno,seconda:sec?sec.value==='1':due,aggiornato_il:new Date().toISOString()};Object.keys(DEF).forEach(k=>row[k]=val(k));Object.assign(row,tassi(row.gestione));if(!row.seconda)row.incassi2=0;
-  if(studio()){row.aggiornato_al=dal.value||null;[1,2].forEach(n=>{if(!S||+S['incassi'+n]!==row['incassi'+n])row['confermato'+n]=null})}
+ if(!lock)btn(c,studio()?(daFic?'Salva profilo fiscale':'Salva dati del cliente'):'Salva',async()=>{const row={cliente_id:cid,origine:orig,anno,seconda:sec?sec.value==='1':due,aggiornato_il:new Date().toISOString()};Object.keys(DEF).forEach(k=>row[k]=val(k));Object.assign(row,tassi(row.gestione));if(!row.seconda)row.incassi2=0;
+  if(daFic){if(studio())['incassi1','incassi2','contributi_pagati'].forEach(k=>delete row[k]);else{row.corrispettivi1=val('corrispettivi1');row.corrispettivi2=row.seconda?val('corrispettivi2'):0}}
+  if(studio()&&!daFic){row.aggiornato_al=dal.value||null;[1,2].forEach(n=>{if(!S||+S['incassi'+n]!==row['incassi'+n])row['confermato'+n]=null})}
   const {error}=await sb.from('salvadanaio').upsert(row,{onConflict:'cliente_id,origine,anno'});if(error)throw error;avviso('Salvato.')});
  if(studio()){const k=card(box);k.append(el('h2',`Valori INPS ${anno} (per tutti i clienti)`));const I=[['sep','Aliquota gestione separata (%)'],['art','Aliquota artigiani (%)'],['com','Aliquota commercianti (%)'],['art_fisso','Contributo fisso artigiani (\u20ac)'],['com_fisso','Contributo fisso commercianti (\u20ac)'],['minimale','Reddito minimale (\u20ac)'],['soglia','Soglia +1% (\u20ac)'],['massimale','Massimale (\u20ac)']].map(([x,t])=>[x,campo(k,t,'number',par[x])]);
   btn(k,`Salva valori ${anno}`,async()=>{if(I.some(([,i])=>!(+i.value>0))){avviso('Compila tutti i valori.');return}const {error}=await sb.from('parametri_inps').upsert({anno,...Object.fromEntries(I.map(([x,i])=>[x,+i.value]))});if(error)throw error;avviso('Valori salvati.');render()})}
