@@ -155,11 +155,37 @@ async function rendi($app){
  const box=el('div');$app.append(box);
  try{await({f24:sezF24,sal:sezSal,info:sezInfo,nota:sezNota}[sez])(box)}catch(e){errore(e,sez)}}
 
+// ---- soglie e calendario
+const soglie=y=>y>=2027?{iva:85000,reg:100000,out:115000}:{iva:85000,reg:85000,out:100000};
+function testoSoglia(inc,y){const s=soglie(y);
+ if(y<2027)return inc>s.reg?'Soglia di 85.000 \u20ac superata: contatta lo studio.':`Margine sulla soglia di 85.000 \u20ac: ${eur(s.reg-inc)}`;
+ if(inc>s.out)return 'Oltre 115.000 \u20ac: contatta subito lo studio per l\u2019uscita dal forfettario.';
+ if(inc>100000)return 'Oltre 100.000 \u20ac: IVA dovuta subito e uscita dal forfettario dall\u2019anno prossimo.';
+ if(inc>s.iva)return `Oltre 85.000 \u20ac: verifica l\u2019IVA con lo studio. Margine sui 100.000 \u20ac: ${eur(s.reg-inc)}`;
+ return `Margine IVA (85.000 \u20ac): ${eur(s.iva-inc)}. Margine forfettario (100.000 \u20ac): ${eur(s.reg-inc)}`}
+const feriale=d=>{const x=new Date(d+'T12:00');while(x.getDay()%6===0)x.setDate(x.getDate()+1);return x.toLocaleDateString('sv-SE')};
+async function calendario(box){
+ const q=t=>sb.from(t).select('*').eq('cliente_id',cid);
+ const r=await Promise.all([sb.from('profiles').select('bollo').eq('id',cid).single(),q('salvadanaio').eq('origine','studio').order('anno'),sb.from('parametri_inps').select('*').order('anno'),q('f24'),q('versamenti'),q('fic_fatture').eq('verso','E')]);
+ const err=r.find(x=>x.error);if(err)throw err.error;const [pr,sal,par,f24,vers,fat]=r.map(x=>x.data);
+ const oggi=new Date().toLocaleDateString('sv-SE'),fine=`${+oggi.slice(0,4)+1}${oggi.slice(4)}`,prof=sal.at(-1),g=prof?.gestione,voci=[];
+ for(let y=+oggi.slice(0,4)-1;y<=+oggi.slice(0,4)+1;y++){
+  voci.push([`${y}-06-30`,'Saldo e primo acconto (imposta e INPS)'],[`${y}-11-30`,'Secondo acconto (imposta e INPS)']);
+  const P=par.filter(x=>x.anno<=y).pop();
+  if(P&&(g==='art'||g==='com')){const pieno=+(g==='art'?P.art_fisso:P.com_fisso),rid=+prof.riduzione||0,rata=(rid?(pieno-7.44)*(1-rid/100)+7.44:pieno)/4,nome=`F24 INPS fissi ${g==='art'?'artigiani':'commercianti'}, circa ${eur(rata)}`;
+   [['02-16',4],['05-16',1],['08-20',2],['11-16',3]].forEach(([d,n])=>voci.push([`${y}-${d}`,`${nome} (rata ${n})`]))}
+  if(pr.bollo){const nt=t=>fat.filter(x=>x.tipo==='invoice'&&+x.importo>77.47&&String(x.data).startsWith(String(y))&&Math.ceil(+x.data.slice(5,7)/3)===t).length*2;
+   [[`${y}-05-31`,1],[`${y}-09-30`,2],[`${y}-11-30`,3],[`${y+1}-02-28`,4]].forEach(([d,t])=>voci.push([d,`Bollo fatture elettroniche, ${t}\u00b0 trimestre ${y}${nt(t)?`, circa ${eur(nt(t))}`:''}`]))}}
+ const d=el('details','','c');d.append(el('summary','Calendario dei prossimi 12 mesi'));
+ voci.map(([d,t])=>[feriale(d),t]).filter(([d])=>d>=oggi&&d<=fine).sort((a,b)=>a[0].localeCompare(b[0])).forEach(([g,t])=>d.append(el('p',`${data(g)}: ${t}${[...f24,...vers].some(x=>x.scadenza===g)?' (in questa data c\u2019\u00e8 un F24 caricato)':''}`)));
+ d.append(el('small','Date e importi indicativi. Fa fede quanto predisposto dallo studio. Il bollo sotto 5.000 \u20ac pu\u00f2 avere scadenze posticipate.'));box.append(d)}
+
 // ---- scadenze
 function ripart(p,f={}){const i=campo(p,'Di cui contributi INPS (\u20ac)','number',f.quota_inps??''),e=campo(p,'Di cui imposta, erario (\u20ac)','number',f.quota_erario??''),l=el('label','Riferimento'),q=el('select');q.add(new Option('Acconti e contributi dell\u2019anno','0'));q.add(new Option('Saldo dell\u2019anno precedente','1'));q.value=f.saldo_precedente?'1':'0';l.append(q);p.append(l);
  return {righe:[i.parentNode,e.parentNode,l],dati:()=>({quota_inps:i.value===''?null:+i.value,quota_erario:e.value===''?null:+e.value,saldo_precedente:q.value==='1'})}}
 async function sezF24(box){
  const {data:fs,error}=await sb.from('f24').select('*').eq('cliente_id',cid).order('scadenza');if(error)throw error;
+ await calendario(box);
  if(!fs.length)box.append(el('p','Nessuna scadenza caricata.'));
  fs.forEach(f=>{const c=card(box),r=el('div','','riga'),g=el('div','','giorno'),x=el('div');
   g.append(el('b',f.scadenza.slice(8)),el('small',MESI[+f.scadenza.slice(5,7)-1]+' '+f.scadenza.slice(0,4)));
@@ -199,7 +225,7 @@ async function sezNota(box){
 const letti=new Set();
 async function ficChiama(azione){const {data:d,error}=await sb.functions.invoke('fic-callback',{body:{azione,cliente_id:cid}});if(error)throw error;return d}
 async function ficDati(){
- const {data:pr,error}=await sb.from('profiles').select('ha_fic,fic_collegato').eq('id',cid).single();if(error)throw error;
+ const {data:pr,error}=await sb.from('profiles').select('ha_fic,fic_collegato,bollo').eq('id',cid).single();if(error)throw error;
  const f={...pr,righe:[],tot:[0,0],spese:0,aperte:[]};if(!pr.ha_fic||!pr.fic_collegato)return f;
  if(!letti.has(cid)){try{await ficChiama('sync');letti.add(cid)}catch(e){errore(e,'fic')}}
  const r=await sb.from('fic_fatture').select('*').eq('cliente_id',cid).order('data',{ascending:false});if(r.error)throw r.error;f.righe=r.data;
@@ -263,7 +289,7 @@ function analizza(cl,D){
   e=calcola(a,par,P);e.pagato=P.erario+e.gia;e.netto=e.inc-e.imp-e.tratt-Math.max(e.inpsR,e.gia)-spese}
  const inc=ha?i1+i2:null,scad=aperti.filter(x=>x.scadenza<oggi).length,vicine=aperti.filter(x=>x.scadenza>=oggi&&x.scadenza<=fra).length;
  const ult={};mie('richieste').sort((a,b)=>a.created_at.localeCompare(b.created_at)).forEach(r=>ult[r.f24_id]=r.autore);const msg=Object.values(ult).filter(x=>x==='cliente').length;
- const note=[scad&&['r',`${scad} F24 scaduti`,'f24'],inc>85000&&['r','Oltre 85.000 \u20ac','sal'],vicine&&['g',`${vicine} in scadenza entro 15 giorni`,'f24'],msg&&['g',`${msg} messaggi senza risposta`,'info'],daConf&&['g','Incassi da confermare','sal'],inc>=70000&&inc<=85000&&['g','Vicino a 85.000 \u20ac','sal'],ha&&!prof&&['g','Profilo fiscale mancante','sal']].filter(Boolean);
+ const note=[scad&&['r',`${scad} F24 scaduti`,'f24'],inc>soglie(anno).reg&&['r',`Oltre ${eur(soglie(anno).reg)}`,'sal'],anno>=2027&&inc>85000&&inc<=100000&&['g','Oltre 85.000 \u20ac: verificare IVA','sal'],anno===2027&&rows.some(x=>x.anno===2026&&+(x.confermato1??x.incassi1??0)+ +(x.confermato2??x.incassi2??0)>85000)&&['r','Nel 2026 oltre 85.000 \u20ac: verificare IVA 2027','sal'],vicine&&['g',`${vicine} in scadenza entro 15 giorni`,'f24'],msg&&['g',`${msg} messaggi senza risposta`,'info'],daConf&&['g','Incassi da confermare','sal'],inc>=70000&&inc<=85000&&['g','Vicino a 85.000 \u20ac','sal'],anno>=2027&&inc>=90000&&inc<=100000&&['g','Vicino a 100.000 \u20ac','sal'],ha&&!prof&&['g','Profilo fiscale mancante','sal']].filter(Boolean);
  const agg=fic?fat.map(x=>x.letta).sort().pop():riga?.aggiornato_al||riga?.aggiornato_il;
  return {id:cl.id,nome:cl.nome||cl.email,inc,e,spese,prima,fic,prox:aperti.find(x=>x.scadenza>=oggi),note,agg,liv:note.some(n=>n[0]==='r')?0:note.length?1:2}}
 async function cruscotto(root){
@@ -277,15 +303,15 @@ async function cruscotto(root){
  function elenco(){lista.replaceChildren();[{id:null,nome:'Tutto lo studio'},...C.filter(x=>x.nome.toLowerCase().includes(cerca.toLowerCase()))].forEach(x=>{const b=el('button','','voce'+(x.id===scelto?' on':''));if(x.id)b.append(el('i','','p'+x.liv));b.append(el('span',x.nome));if(x.note?.length)b.title=x.note.map(n=>n[1]).join(', ');b.onclick=()=>scegli(x.id);lista.append(b)})}
  q.oninput=()=>{cerca=q.value;elenco()};
  function pannello(){dett.replaceChildren();const x=C.find(c=>c.id===scelto);
-  if(!x){const con=C.filter(c=>c.inc!=null),max=Math.max(100000,...con.map(c=>c.inc)),pista=el('div','','pista'),lim=el('u','85.000 \u20ac');lim.style.left=85000/max*100+'%';pista.append(lim);
+  if(!x){const con=C.filter(c=>c.inc!=null),S=soglie(anno),max=Math.max(S.out,...con.map(c=>c.inc)),pista=el('div','','pista');[...new Set([S.iva,S.reg])].forEach(n=>{const u=el('u',n/1000+'k');u.style.left=n/max*100+'%';pista.append(u)});
    con.forEach((c,i)=>{const b=el('button','','p'+c.liv);b.style.left=Math.max(0,c.inc)/max*100+'%';b.style.top=30+(i%5)*22+'px';b.title=`${c.nome}: ${eur(c.inc)}`;b.setAttribute('aria-label',b.title);b.onclick=()=>scegli(c.id);pista.append(b)});
-   dett.append(el('h2',`La pista verso la soglia, ${anno}`),pista,el('small',`${con.length} clienti con dati, ${C.length-con.length} non disponibili. Tocca un punto per aprire il cliente.`),el('h2','Da guardare'));
+   dett.append(el('h2',`La pista verso le soglie, ${anno}`),pista,el('small',`${con.length} clienti con dati, ${C.length-con.length} non disponibili. Tocca un punto per aprire il cliente.`),el('h2','Da guardare'));
    const urg=C.filter(c=>c.note.length);if(!urg.length)dett.append(el('p','Nessuna segnalazione.'));
    urg.forEach(c=>c.note.forEach(n=>{const b=el('button','','segnale '+n[0]);b.append(el('b',c.nome),el('span',n[1]));b.onclick=()=>apri(c.id,n[2]);dett.append(b)}));return}
   const nd='non disponibile',v=n=>n==null?nd:eur(n),e=x.e;
   const nome=el('div','','nome'),mod=el('button','','sec matita');mod.title='Modifica dati fiscali';mod.setAttribute('aria-label','Modifica dati fiscali di '+x.nome);mod.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg>';
   mod.onclick=async()=>{modifica=true;cid=x.id;sez='sal';vista=null;await render();document.getElementById('profilo')?.scrollIntoView()};nome.append(el('h2',x.nome),mod);
-  dett.append(nome,el('div',v(x.inc),'grande'),el('small',`Incassato nel ${anno}`+(x.inc==null?'':x.inc>85000?', soglia superata':`, mancano ${eur(85000-x.inc)} alla soglia`)));
+  dett.append(nome,el('div',v(x.inc),'grande'),el('small',`Incassato nel ${anno}`+(x.inc==null?'':'. '+testoSoglia(x.inc,anno))));
   if(e&&e.inc>0){const barra=el('div','','fette'),leg=el('div','','legenda');[['Imposta',e.imp,'#1633c4'],['INPS',Math.max(e.inpsR,e.gia)+e.tratt,'#7c8cf0'],['Costi',x.spese,'#e0a526'],['Netto',Math.max(0,e.netto),'#1f8a70']].forEach(([t,n,col])=>{const f=el('i');f.style.flexGrow=Math.max(0,n);f.style.background=col;barra.append(f);const s=el('span',`${t} ${eur(n)}`);s.style.borderColor=col;leg.append(s)});dett.append(barra,leg)}
   const dl=el('dl');[['Rispetto alla stessa data del '+(anno-1),x.prima==null?nd:`${x.inc>=x.prima?'+':''}${Math.round((x.inc-x.prima)/x.prima*100)}% (prima ${eur(x.prima)}, solo fatture)`],['Imposta e INPS stimate',v(e&&e.imp+e.inpsR)],['Gi\u00e0 pagato',v(e&&e.pagato)],['Ancora da saldare',v(e&&e.saldo+e.res)],[`Acconti ${anno+1} stimati`,v(e&&e.accImp+e.accInps)],['Netto stimato',v(e&&e.netto)],['Prossima scadenza',x.prox?data(x.prox.scadenza):'nessuna'],['Dati aggiornati al',x.agg?data(x.agg.slice(0,10)):nd]].forEach(([t,n])=>dl.append(el('dt',t),el('dd',n)));dett.append(dl);
   x.note.forEach(n=>dett.append(el('p',n[1],'segnale '+n[0])));
@@ -315,7 +341,7 @@ async function sezSal(box){
  const auto=daFic&&!usaStudio;if(auto){v.incassi1=Math.max(0,fic.tot[0]);v.incassi2=Math.max(0,fic.tot[1])}
  Object.assign(v,tassi(v.gestione));
  const due=!!((R.studio||prof)?.seconda??+R.studio?.incassi2>0);
- const c=card(box);c.id='profilo';const out=el('div','','salva'),bar=el('progress'),netto=el('div','','salva');bar.max=85000;const nota=el('p','Stima prudenziale e indicativa, non definitiva: si basa sui dati inseriti e sugli F24 segnati come pagati. Gli importi effettivamente dovuti sono quelli degli F24 predisposti dallo studio.','stato');c.append(out,bar,netto,nota);
+ const c=card(box);c.id='profilo';const out=el('div','','salva'),bar=el('progress'),netto=el('div','','salva');bar.max=soglie(anno).reg;const nota=el('p','Stima prudenziale e indicativa, non definitiva: si basa sui dati inseriti e sugli F24 segnati come pagati. Gli importi effettivamente dovuti sono quelli degli F24 predisposti dallo studio.','stato');c.append(out,bar,netto,nota);
  if(mio&&!prof)c.append(el('p','Lo studio deve ancora configurare la tua posizione: per ora la stima usa valori standard.'));const F={};
  const num=(k,t)=>{F[k]=campo(c,t,'number',v[k]);F[k].disabled=lock||(auto&&k.startsWith('incassi'));F[k].oninput=calc};
  const S=daFic?undefined:R.studio,al=usaStudio&&S?.aggiornato_al;let dal=null;
@@ -335,7 +361,9 @@ async function sezSal(box){
  if(sec)sec.onchange=()=>calc();
  const spese=(costi||[]).filter(x=>x.data.startsWith(String(anno))).reduce((n,x)=>n+Number(x.importo),0)+fic.spese;
  ficCard(box,fic,due);
- if(studio()){const l=el('label','Il cliente usa Fatture in Cloud'),q=el('select');q.add(new Option('No','0'));q.add(new Option('S\u00ec','1'));q.value=fic.ha_fic?'1':'0';l.append(q);c.append(l);q.onchange=async()=>{const {data:u,error}=await sb.from('profiles').update({ha_fic:q.value==='1'}).eq('id',cid).select('id');if(error||!u.length){errore(error);return}render()}}
+ if(studio()){const l=el('label','Il cliente usa Fatture in Cloud'),q=el('select');q.add(new Option('No','0'));q.add(new Option('S\u00ec','1'));q.value=fic.ha_fic?'1':'0';l.append(q);c.append(l);
+  const lb=el('label','Emette fatture elettroniche (bollo in calendario)'),b=el('select');b.add(new Option('No, solo corrispettivi','0'));b.add(new Option('S\u00ec','1'));b.value=fic.bollo?'1':'0';lb.append(b);c.append(lb);b.onchange=async()=>{const {data:u,error}=await sb.from('profiles').update({bollo:b.value==='1'}).eq('id',cid).select('id');if(error||!u.length){errore(error);return}avviso('Salvato.')};
+  q.onchange=async()=>{const {data:u,error}=await sb.from('profiles').update({ha_fic:q.value==='1'}).eq('id',cid).select('id');if(error||!u.length){errore(error);return}render()}}
  if(studio()&&S&&[S.confermato1,S.confermato2].some(x=>x!=null))c.append(el('p',`Il cliente dichiara incassato: ${(due?[1,2]:[1]).map(n=>S['confermato'+n]==null?'non indicato':eur(S['confermato'+n])).join(' / ')} .`,'msg me'));
  if(!studio()&&S&&(+S.incassi1>0||+S.incassi2>0)){const k=card(box);k.append(el('h2','Quanto hai incassato?'));(due?[1,2]:[1]).forEach(n=>{const t=+S['incassi'+n];if(!(t>0))return;const q=S['confermato'+n];
   const salva=async x=>{const {error}=await sb.rpc('conferma_incasso',{p_anno:anno,p_n:n,p_importo:x});if(error)throw error;avviso('Incasso salvato.');render()};
@@ -357,7 +385,7 @@ async function sezSal(box){
    `INPS stimata: ${eur(inpsR)}`,`INPS ${anno} gi\u00e0 pagata: ${eur(gia)}`,`INPS da saldare: ${eur(res)}`,
    conAcc?`\nAcconti ${anno+1} stimati (metodo storico)`:'',conAcc?`Erario: ${eur(accImp)}${accImp?' ('+rate(accImp,accImp<257.52)+')':''}`:'',conAcc?`INPS: ${eur(accInps)}${accInps?' ('+rate(accInps)+')':''}`:'',
    P24.senza?`\nF24 pagati senza ripartizione, non conteggiati: ${P24.senza}. Chiedi allo studio di completarli.`:'',
-   tratt?`Trattenute spettacolo stimate: ${eur(tratt)}`:'',inc>85000?'Soglia di 85.000 \u20ac superata: contatta lo studio.':`\nMargine sulla soglia di 85.000 \u20ac: ${eur(85000-inc)}`].filter(Boolean).join('\n');bar.value=Math.min(inc,85000);
+   tratt?`Trattenute spettacolo stimate: ${eur(tratt)}`:'','\n'+testoSoglia(inc,anno)].filter(Boolean).join('\n');bar.value=Math.min(inc,soglie(anno).reg);
   netto.textContent=`Netto in tasca stimato: ${eur(inc-imp-tratt-Math.max(inpsR,gia)-spese)} (tolti imposta, INPS e costi ${anno}: ${eur(spese)})`}
  calc();modifica=false;
  if(!lock)btn(c,studio()?(daFic?'Salva profilo fiscale':'Salva dati del cliente'):'Salva',async()=>{const row={cliente_id:cid,origine:orig,anno,seconda:sec?sec.value==='1':due,aggiornato_il:new Date().toISOString()};Object.keys(DEF).forEach(k=>row[k]=val(k));Object.assign(row,tassi(row.gestione));if(!row.seconda)row.incassi2=0;
